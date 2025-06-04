@@ -1,81 +1,80 @@
 # Phantom Wiki
 
-**Language:** [English](#) | [日本語](https://github.com/aku11i/phantom/wiki/JA-Home)
+<div align="right">
+  <a href="https://github.com/aku11i/phantom/wiki/JA-Home">日本語</a> | English
+</div>
 
-**Phantom** is a powerful CLI tool that simplifies Git worktree management for parallel development workflows. It provides an intuitive interface for creating, managing, and switching between Git worktrees, making it easier to work on multiple features, bug fixes, and code reviews simultaneously.
+## Technical Overview
+
+**Phantom** is a powerful CLI tool for managing Git worktrees with an elegant, developer-friendly interface. Built with TypeScript and modern Node.js, it provides a streamlined workflow for parallel development, making it easy to work on multiple features, bug fixes, and code reviews simultaneously.
+
+### Key Technical Features
+- **Zero Runtime Dependencies** - Lightweight and fast execution
+- **TypeScript** - Type-safe codebase with modern ES modules
+- **Clean Architecture** - Separation of concerns with CLI, Core, and Git layers
+- **Comprehensive Testing** - Unit tests with native Node.js test runner
+- **Modern Tooling** - esbuild for fast builds, Biome for code quality
 
 ## Quick Navigation
 
 ### Getting Started
-- [Development Setup](https://github.com/aku11i/phantom/wiki/Getting-Started-Development-Setup) - Setting up your development environment
-- [Quick Start](https://github.com/aku11i/phantom/wiki/Getting-Started-Quick-Start) - Get phantom running in 5 minutes
+- [Development Setup](https://github.com/aku11i/phantom/wiki/Getting-Started-Development-Setup) - Set up your development environment
+- [Quick Start](https://github.com/aku11i/phantom/wiki/Getting-Started-Quick-Start) - Get running in 5 minutes
 - [Architecture Overview](https://github.com/aku11i/phantom/wiki/Getting-Started-Architecture-Overview) - High-level system design
-- [Core Concepts](https://github.com/aku11i/phantom/wiki/Getting-Started-Core-Concepts) - Essential technical concepts and terminology
+- [Core Concepts](https://github.com/aku11i/phantom/wiki/Getting-Started-Core-Concepts) - Essential concepts and terminology
 
 ### Architecture
-- [Technology Stack](https://github.com/aku11i/phantom/wiki/Architecture-Technology-Stack) - Languages, frameworks, and tools used
-- [System Design](https://github.com/aku11i/phantom/wiki/Architecture-System-Design) - Overall architecture and design patterns
-- [Module Structure](https://github.com/aku11i/phantom/wiki/Architecture-Module-Structure) - Code organization and dependencies
+- [Technology Stack](https://github.com/aku11i/phantom/wiki/Architecture-Technology-Stack) - Languages, frameworks, and tools
+- [System Design](https://github.com/aku11i/phantom/wiki/Architecture-System-Design) - Architecture patterns and principles
+- [Module Structure](https://github.com/aku11i/phantom/wiki/Architecture-Module-Structure) - Code organization
 - [Data Flow](https://github.com/aku11i/phantom/wiki/Architecture-Data-Flow) - How data moves through the system
 
 ### Testing
 - [Testing Strategy](https://github.com/aku11i/phantom/wiki/Testing-Testing-Strategy) - Overall testing approach
-- [Unit Testing](https://github.com/aku11i/phantom/wiki/Testing-Unit-Testing) - Writing and running unit tests
+- [Unit Testing](https://github.com/aku11i/phantom/wiki/Testing-Unit-Testing) - Writing and running tests
 
 ### Development Guides
-- [Local Development](https://github.com/aku11i/phantom/wiki/Development-Guides-Local-Development) - Running phantom locally
-- [Code Styles](https://github.com/aku11i/phantom/wiki/Development-Guides-Code-Styles) - Coding conventions and style guide
-- [Debugging](https://github.com/aku11i/phantom/wiki/Development-Guides-Debugging) - Debugging techniques and tools
+- [Local Development](https://github.com/aku11i/phantom/wiki/Development-Guides-Local-Development) - Running locally
+- [Debugging](https://github.com/aku11i/phantom/wiki/Development-Guides-Debugging) - Debugging techniques
+- [Code Styles](https://github.com/aku11i/phantom/wiki/Development-Guides-Code-Styles) - Coding conventions
 
 ### Deployment
 - [Build Process](https://github.com/aku11i/phantom/wiki/Deployment-Build-Process) - How to build the project
 - [CI/CD](https://github.com/aku11i/phantom/wiki/Deployment-CI-CD) - Continuous integration and deployment
 
-## Key Developer Resources
+## Developer Resources
 
 - **Repository**: [github.com/aku11i/phantom](https://github.com/aku11i/phantom)
-- **NPM Package**: [npmjs.com/package/@aku11i/phantom](https://www.npmjs.com/package/@aku11i/phantom)
+- **npm Package**: [@aku11i/phantom](https://www.npmjs.com/package/@aku11i/phantom)
 - **Issue Tracker**: [GitHub Issues](https://github.com/aku11i/phantom/issues)
-- **Pull Requests**: [GitHub PRs](https://github.com/aku11i/phantom/pulls)
 - **CI/CD Pipeline**: [GitHub Actions](https://github.com/aku11i/phantom/actions)
 
-## Technical Overview
+## Technical Requirements
 
-Phantom is built with TypeScript and Node.js, featuring:
+- **Node.js**: v22.0.0 or higher
+- **Package Manager**: pnpm (recommended) or npm
+- **Git**: Modern version with worktree support
 
-- **Zero Runtime Dependencies**: Lightweight and fast with no external dependencies
-- **Type-Safe Architecture**: Uses Result<T, E> pattern for robust error handling
-- **Clean Code Structure**: Follows Single Responsibility Principle with clear separation of concerns
-- **Comprehensive Testing**: Full test coverage with Node.js built-in test runner
-- **Developer-Friendly**: Intuitive CLI commands that simplify complex Git operations
+## Quick Command Reference
 
-### Core Features
+```bash
+# Install globally
+npm install -g @aku11i/phantom
 
-1. **Worktree Management**
-   - Create worktrees with matching branches in one command
-   - Attach to existing branches as worktrees
-   - List all worktrees with their status
-   - Delete worktrees and optionally their branches
+# Create a new phantom (worktree)
+phantom create <name> [branch]
 
-2. **Context Switching**
-   - Execute commands in any worktree context
-   - Open interactive shells in worktrees
-   - Get absolute paths to worktrees for tool integration
+# List all phantoms
+phantom list
 
-3. **Integration Support**
-   - Environment variables for scripting
-   - Works seamlessly with tmux, VS Code, and other tools
-   - Shell completion support (coming soon)
+# Execute command in phantom
+phantom exec <name> <command>
 
-## Contributing
+# Enter phantom shell
+phantom shell <name>
 
-We welcome contributions! Please see our [Contributing Guide](https://github.com/aku11i/phantom/blob/main/README.md#contributing) for details on:
+# Delete phantom
+phantom delete <name>
+```
 
-- Code style and conventions
-- Testing requirements
-- Pull request process
-- Development workflow
-
-## License
-
-Phantom is licensed under the [MIT License](https://github.com/aku11i/phantom/blob/main/LICENSE).
+For detailed documentation, explore the sections above or check out the [Quick Start Guide](https://github.com/aku11i/phantom/wiki/Getting-Started-Quick-Start).

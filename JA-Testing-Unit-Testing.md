@@ -1,338 +1,469 @@
 # ユニットテスト
 
-このガイドでは、Phantomのユニットテストの書き方と実行方法、ベストプラクティス、パターン、例について説明します。
+[English](./Testing-Unit-Testing.md) | **日本語**
 
-## 概要
-
-Phantomのユニットテストは、個々の関数とクラスを分離してテストすることに焦点を当てています。これらはテストピラミッドの基盤を形成し、各コンポーネントが単独で正しく動作することを保証します。
+このガイドでは、Node.jsの組み込みテストランナーを使用したPhantomのユニットテストの書き方と実行方法について説明します。
 
 ## テストフレームワーク
 
 ### Node.jsテストランナー
 
-PhantomはNode.jsのビルトインテストランナー（Node.js 22+）を使用します：
+PhantomはNode.jsのネイティブテストランナー（Node.js v22+で利用可能）を使用します：
 
 ```typescript
-import { test, describe, it, beforeEach, afterEach, mock } from "node:test";
-import assert from "node:assert/strict";
+import { describe, it, beforeEach, afterEach, mock } from "node:test";
+import assert from "node:assert";
 ```
 
-外部のテストフレームワークは必要ありません！
+主な機能：
+- Node.jsに組み込み（依存関係なし）
+- TypeScriptサポート
+- ネイティブモジュールモッキング
+- Async/awaitサポート
+- 並列実行
 
-## ユニットテストの記述
+## ユニットテストの書き方
 
 ### 基本的なテスト構造
 
 ```typescript
-// src/core/worktree/validate.test.ts
-import { test } from "node:test";
-import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import assert from "node:assert";
 import { validateWorktreeName } from "./validate.js";
 
-test("validateWorktreeNameが有効な名前を受け入れる", () => {
-  const result = validateWorktreeName("feature-branch");
-  assert.ok(result.ok);
-  assert.equal(result.value, "feature-branch");
-});
-
-test("validateWorktreeNameが空の名前を拒否する", () => {
-  const result = validateWorktreeName("");
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /空にできません/i);
-});
-```
-
-### Result型でのテスト
-
-PhantomはエラーハンドリングにResult<T, E>を使用します。両方のパスをテスト：
-
-```typescript
-// 成功パス
-test("有効な入力で操作が成功する", async () => {
-  const result = await someOperation("valid-input");
-  assert.ok(result.ok);
-  assert.equal(result.value, expectedValue);
-});
-
-// エラーパス
-test("無効な入力で操作が失敗する", async () => {
-  const result = await someOperation("invalid-input");
-  assert.ok(!result.ok);
-  assert.ok(result.error instanceof ExpectedError);
-  assert.match(result.error.message, /期待されるパターン/);
-});
-```
-
-### 関連するテストのグループ化
-
-整理のために`describe`ブロックを使用：
-
-```typescript
-describe("GitExecutor", () => {
-  test("execが成功時にstdoutを返す", async () => {
-    // テスト実装
+describe("validateWorktreeName", () => {
+  it("should accept valid names", () => {
+    const result = validateWorktreeName("feature-123");
+    assert.strictEqual(result.ok, true);
   });
-  
-  test("execが非ゼロ終了時にエラーを返す", async () => {
-    // テスト実装
+
+  it("should reject empty names", () => {
+    const result = validateWorktreeName("");
+    assert.strictEqual(result.ok, false);
   });
-  
-  describe("エラーハンドリング", () => {
-    test("ENOENTエラーを処理する", async () => {
-      // テスト実装
-    });
-    
-    test("権限拒否を処理する", async () => {
-      // テスト実装
-    });
-  });
-});
-```
-
-## モック戦略
-
-### モジュールモック
-
-依存関係を分離するためにモジュール全体をモック：
-
-```typescript
-// git executorモジュールをモック
-mock.module("../git/executor", {
-  namedExports: {
-    gitExecutor: {
-      exec: async (args: string[]) => {
-        // 引数に基づいてモックレスポンスを返す
-        if (args[0] === "status") {
-          return Result.ok("On branch main");
-        }
-        return Result.err(new Error("不明なコマンド"));
-      },
-      execLines: async (args: string[]) => {
-        return Result.ok(["line1", "line2"]);
-      }
-    }
-  }
-});
-
-// gitExecutorを使用するモジュールをインポートしてテスト
-import { createWorktree } from "./create.js";
-
-test("createWorktreeがgit executorを使用する", async () => {
-  const result = await createWorktree("test-branch");
-  assert.ok(result.ok);
-});
-```
-
-### 関数モック
-
-テスト内で個々の関数をモック：
-
-```typescript
-test("spawnエラーを処理する", async (t) => {
-  // モック関数を作成
-  const mockSpawn = t.mock.fn(() => {
-    throw new Error("spawn失敗");
-  });
-  
-  // 実際の関数を置き換え
-  t.mock.method(childProcess, "spawn", mockSpawn);
-  
-  // 動作をテスト
-  const result = await spawnProcess("cmd", []);
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /spawn失敗/);
-  
-  // モックが呼び出されたことを確認
-  assert.equal(mockSpawn.mock.calls.length, 1);
-});
-```
-
-### モック実装
-
-リアルなモック実装を作成：
-
-```typescript
-class MockGitExecutor {
-  private branches = new Set(["main", "develop"]);
-  
-  async exec(args: string[]): Promise<Result<string>> {
-    if (args[0] === "branch" && args[1] === "--list") {
-      const branches = Array.from(this.branches).join("\n");
-      return Result.ok(branches);
-    }
-    
-    if (args[0] === "checkout" && args[1] === "-b") {
-      const branchName = args[2];
-      if (this.branches.has(branchName)) {
-        return Result.err(new Error(`ブランチ ${branchName} は既に存在します`));
-      }
-      this.branches.add(branchName);
-      return Result.ok(`新しいブランチ '${branchName}' に切り替えました`);
-    }
-    
-    return Result.err(new Error("不明なgitコマンド"));
-  }
-}
-```
-
-## テストパターン
-
-### 純粋関数のテスト
-
-純粋関数は最もテストしやすい：
-
-```typescript
-// src/core/worktree/validate.test.ts
-test("sanitizeBranchNameが特殊文字を削除する", () => {
-  assert.equal(sanitizeBranchName("feature/new"), "feature-new");
-  assert.equal(sanitizeBranchName("fix//bug"), "fix--bug");
-  assert.equal(sanitizeBranchName("/leading"), "-leading");
-});
-
-test("isValidGitBranchNameが無効な名前を検出する", () => {
-  assert.ok(isValidGitBranchName("feature-123"));
-  assert.ok(isValidGitBranchName("fix/bug-456"));
-  assert.ok(!isValidGitBranchName(""));
-  assert.ok(!isValidGitBranchName(".hidden"));
-  assert.ok(!isValidGitBranchName("スペース付きの名前"));
 });
 ```
 
 ### 非同期関数のテスト
 
-非同期テストには常にasync/awaitを使用：
-
 ```typescript
-test("非同期操作が正常に完了する", async () => {
-  const result = await performAsyncOperation();
-  assert.ok(result.ok);
-  assert.equal(result.value, "期待値");
-});
+import { describe, it } from "node:test";
+import assert from "node:assert";
 
-test("非同期操作がエラーを処理する", async () => {
-  const result = await performFailingOperation();
-  assert.ok(!result.ok);
-  assert.ok(result.error instanceof TimeoutError);
-});
-```
-
-### エラー条件のテスト
-
-すべてのエラーパスをテスト：
-
-```typescript
-describe("エラーハンドリング", () => {
-  test("必須パラメータの欠如を処理する", () => {
-    const result = validateInput(undefined);
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "MISSING_PARAMETER");
+describe("async operations", () => {
+  it("should handle async operations", async () => {
+    const result = await asyncOperation();
+    assert.strictEqual(result.ok, true);
   });
-  
-  test("無効な形式を処理する", () => {
-    const result = validateInput("invalid@format");
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "INVALID_FORMAT");
-  });
-  
-  test("範囲外の値を処理する", () => {
-    const result = validateInput(-1);
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "OUT_OF_RANGE");
+
+  it("should handle async errors", async () => {
+    const result = await failingAsyncOperation();
+    assert.strictEqual(result.ok, false);
+    if (!result.ok) {
+      assert.match(result.error.message, /expected error/);
+    }
   });
 });
 ```
 
-### 状態変化のテスト
-
-状態を持つクラスの場合、状態遷移をテスト：
+### フックの使用
 
 ```typescript
 describe("WorktreeManager", () => {
   let manager: WorktreeManager;
-  
+  let mockGit: MockGitExecutor;
+
   beforeEach(() => {
-    manager = new WorktreeManager();
+    mockGit = createMockGitExecutor();
+    manager = new WorktreeManager(mockGit);
   });
-  
-  test("空のworktreeリストで開始する", () => {
-    assert.equal(manager.count(), 0);
+
+  afterEach(() => {
+    mock.reset();
   });
-  
-  test("リストにworktreeを追加する", () => {
-    manager.add("feature-1");
-    assert.equal(manager.count(), 1);
-    assert.ok(manager.has("feature-1"));
-  });
-  
-  test("重複するworktreeを防ぐ", () => {
-    manager.add("feature-1");
-    const result = manager.add("feature-1");
-    assert.ok(!result.ok);
-    assert.equal(manager.count(), 1);
+
+  it("should initialize correctly", () => {
+    assert(manager instanceof WorktreeManager);
   });
 });
 ```
 
-## テストの整理
+## モジュールモッキング
 
-### ファイルの命名
+### 基本的なモジュールモック
 
-- テストファイルはソースファイルをミラーリング: `module.ts` → `module.test.ts`
-- 発見しやすいようにテストをソースコードの隣に配置
-- `.test.ts`サフィックスを一貫して使用
+ソース: [src/core/worktree/create.test.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/create.test.ts)
+
+```typescript
+import { mock } from "node:test";
+
+// fsモジュールをモック
+mock.module("node:fs/promises", {
+  namedExports: {
+    access: mock.fn(() => Promise.reject(new Error("ENOENT"))),
+    mkdir: mock.fn(() => Promise.resolve()),
+    readFile: mock.fn(() => Promise.resolve("content"))
+  }
+});
+
+// カスタムモジュールをモック
+mock.module("../git/executor.js", {
+  namedExports: {
+    GitExecutor: mock.fn(() => ({
+      execute: mock.fn(() => Result.ok("success"))
+    }))
+  }
+});
+```
+
+### 高度なモッキングパターン
+
+#### 動的モックレスポンス
+
+```typescript
+const mockGitExecute = mock.fn((args: string[]) => {
+  const command = args.join(" ");
+  
+  switch (command) {
+    case "worktree list --porcelain":
+      return Result.ok("worktree /main\nHEAD abc123");
+    case "rev-parse --show-toplevel":
+      return Result.ok("/path/to/repo");
+    case "branch --show-current":
+      return Result.ok("main");
+    default:
+      return Result.error(new Error(`Unknown command: ${command}`));
+  }
+});
+
+mock.module("../git/executor.js", {
+  namedExports: {
+    GitExecutor: mock.fn(() => ({
+      execute: mockGitExecute
+    }))
+  }
+});
+```
+
+#### 状態を持つモッキング
+
+```typescript
+describe("stateful operations", () => {
+  let callCount = 0;
+  
+  const mockWithState = mock.fn(() => {
+    callCount++;
+    if (callCount === 1) {
+      return Result.error(new Error("First call fails"));
+    }
+    return Result.ok("Success on retry");
+  });
+
+  beforeEach(() => {
+    callCount = 0;
+  });
+});
+```
+
+## テストパターン
+
+### Result型のテスト
+
+ソース: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+
+```typescript
+describe("Result type operations", () => {
+  it("should handle ok results", () => {
+    const result = functionReturningResult();
+    
+    assert.strictEqual(result.ok, true);
+    if (result.ok) {
+      assert.strictEqual(result.value, expectedValue);
+    }
+  });
+
+  it("should handle error results", () => {
+    const result = functionThatFails();
+    
+    assert.strictEqual(result.ok, false);
+    if (!result.ok) {
+      assert(result.error instanceof Error);
+      assert.match(result.error.message, /expected pattern/);
+    }
+  });
+});
+```
+
+### エラーシナリオのテスト
+
+```typescript
+describe("error handling", () => {
+  it("should handle validation errors", async () => {
+    const result = await createWorktree("../invalid-name");
+    
+    assert.strictEqual(result.ok, false);
+    if (!result.ok) {
+      assert.match(result.error.message, /invalid.*name/i);
+    }
+  });
+
+  it("should handle git command failures", async () => {
+    mockGit.execute.mockReturnValue(
+      Result.error(new Error("fatal: worktree already exists"))
+    );
+    
+    const result = await createWorktree("duplicate");
+    assert.strictEqual(result.ok, false);
+  });
+
+  it("should handle file system errors", async () => {
+    mockFs.mkdir.mockRejectedValue(
+      new Error("EACCES: permission denied")
+    );
+    
+    const result = await createWorktree("no-permission");
+    assert.strictEqual(result.ok, false);
+  });
+});
+```
+
+### コマンドハンドラーのテスト
+
+ハンドラーテストの例：
+
+```typescript
+describe("CreateHandler", () => {
+  let handler: CreateHandler;
+  let mockOutput: MockOutput;
+  
+  beforeEach(() => {
+    mockOutput = createMockOutput();
+    handler = new CreateHandler(mockOutput);
+  });
+
+  it("should create worktree and display success", async () => {
+    await handler.execute({ name: "feature", branch: "main" });
+    
+    // コア操作が呼ばれたことを確認
+    assert.strictEqual(mockCore.createWorktree.mock.calls.length, 1);
+    
+    // 出力がフォーマットされたことを確認
+    assert.strictEqual(mockOutput.success.mock.calls.length, 1);
+    assert.match(
+      mockOutput.success.mock.calls[0].arguments[0],
+      /Created phantom 'feature'/
+    );
+  });
+
+  it("should display error on failure", async () => {
+    mockCore.createWorktree.mockReturnValue(
+      Result.error(new Error("Creation failed"))
+    );
+    
+    await handler.execute({ name: "feature" });
+    
+    assert.strictEqual(mockOutput.error.mock.calls.length, 1);
+    assert.strictEqual(process.exitCode, 1);
+  });
+});
+```
+
+## テストの編成
+
+### Describeブロック
+
+階層的にテストを編成：
+
+```typescript
+describe("Git Module", () => {
+  describe("GitExecutor", () => {
+    describe("execute method", () => {
+      it("should execute git commands", () => {
+        // テスト
+      });
+      
+      it("should handle command errors", () => {
+        // テスト
+      });
+    });
+    
+    describe("executeJson method", () => {
+      it("should parse JSON output", () => {
+        // テスト
+      });
+    });
+  });
+});
+```
 
 ### テストの命名
 
-動作を説明する説明的なテスト名を使用：
+説明的なテスト名を使用：
 
 ```typescript
 // 良いテスト名
-test("ブランチ名にスペースが含まれる場合にエラーを返す", () => {});
-test("phantomディレクトリにworktreeを作成する", () => {});
-test("生成されたシェルで環境変数を保持する", () => {});
+it("should create worktree with specified branch")
+it("should return error when worktree name contains path separator")
+it("should cleanup resources when creation fails")
 
 // 悪いテスト名
-test("test1", () => {});
-test("エラーケース", () => {});
-test("動作する", () => {});
+it("should work")
+it("test create")
+it("error case")
 ```
 
-### テストデータ
+## アサーション
 
-テストデータを定数に抽出：
+### 一般的なアサーション
 
 ```typescript
-const VALID_BRANCH_NAMES = [
-  "feature-123",
-  "fix/bug-456",
-  "release-1.0.0",
-  "user/john/experiment"
-];
+// 等価性アサーション
+assert.strictEqual(actual, expected);
+assert.deepStrictEqual(actualObject, expectedObject);
 
-const INVALID_BRANCH_NAMES = [
-  "",                    // 空
-  " ",                   // 空白
-  "スペース付きの名前",    // スペース
-  ".hidden",            // ドットで始まる
-  "改行\n付きの\n名前"    // 改行を含む
-];
+// ブール値アサーション
+assert(condition);
+assert.ok(value);
 
-describe("ブランチ名の検証", () => {
-  VALID_BRANCH_NAMES.forEach(name => {
-    test(`有効な名前を受け入れる: ${name}`, () => {
-      assert.ok(isValidGitBranchName(name));
-    });
-  });
+// エラーアサーション
+assert.throws(() => {
+  throwingFunction();
+}, /expected error message/);
+
+// 非同期エラーアサーション
+await assert.rejects(
+  async () => await failingAsyncFunction(),
+  { message: /expected error/ }
+);
+
+// パターンマッチング
+assert.match(string, /pattern/);
+assert.doesNotMatch(string, /pattern/);
+```
+
+### カスタムアサーション
+
+```typescript
+// 型アサーションヘルパー
+function assertOk<T>(
+  result: Result<T>
+): asserts result is { ok: true; value: T } {
+  assert.strictEqual(result.ok, true, "Expected successful result");
+}
+
+// 使用方法
+const result = await operation();
+assertOk(result);
+// TypeScriptはresult.valueが利用可能であることを知っている
+console.log(result.value);
+```
+
+## モック検証
+
+### モック呼び出しの検証
+
+```typescript
+it("should call git with correct arguments", async () => {
+  await createWorktree("feature", "develop");
   
-  INVALID_BRANCH_NAMES.forEach(name => {
-    test(`無効な名前を拒否する: ${JSON.stringify(name)}`, () => {
-      assert.ok(!isValidGitBranchName(name));
-    });
-  });
+  // 呼び出し回数を検証
+  assert.strictEqual(mockGit.execute.mock.calls.length, 2);
+  
+  // 最初の呼び出しの引数を検証
+  assert.deepStrictEqual(
+    mockGit.execute.mock.calls[0].arguments,
+    [["rev-parse", "--show-toplevel"]]
+  );
+  
+  // 2番目の呼び出しの引数を検証
+  assert.deepStrictEqual(
+    mockGit.execute.mock.calls[1].arguments,
+    [["worktree", "add", "--detach", "/tmp/phantom/repo/feature", "develop"]]
+  );
 });
 ```
 
-## ユニットテストの実行
+### モック状態の検証
+
+```typescript
+it("should not create directory if validation fails", async () => {
+  const result = await createWorktree("invalid/name");
+  
+  // ファイルシステム操作に到達してはならない
+  assert.strictEqual(mockFs.mkdir.mock.calls.length, 0);
+  assert.strictEqual(mockGit.execute.mock.calls.length, 0);
+});
+```
+
+## テストデータとフィクスチャ
+
+### テストフィクスチャの作成
+
+```typescript
+const testFixtures = {
+  worktrees: {
+    main: {
+      name: "main",
+      path: "/repo",
+      branch: "main",
+      isMain: true
+    },
+    feature: {
+      name: "feature",
+      path: "/tmp/phantom/repo/feature",
+      branch: "feature/new-ui",
+      isMain: false
+    }
+  },
+  
+  gitOutput: {
+    worktreeList: `worktree /repo
+HEAD abc123
+branch refs/heads/main
+
+worktree /tmp/phantom/repo/feature
+HEAD def456
+branch refs/heads/feature/new-ui`
+  },
+  
+  invalidNames: ["", ".", "..", "../escape", "with/slash", "with space"]
+};
+```
+
+### テストビルダーの使用
+
+```typescript
+class WorktreeBuilder {
+  private worktree: Partial<WorktreeInfo> = {};
+  
+  withName(name: string): this {
+    this.worktree.name = name;
+    return this;
+  }
+  
+  withBranch(branch: string): this {
+    this.worktree.branch = branch;
+    return this;
+  }
+  
+  build(): WorktreeInfo {
+    return {
+      name: this.worktree.name || "test",
+      branch: this.worktree.branch || "main",
+      path: `/tmp/phantom/repo/${this.worktree.name || "test"}`,
+      isMain: false
+    };
+  }
+}
+
+// テストでの使用
+const worktree = new WorktreeBuilder()
+  .withName("feature")
+  .withBranch("develop")
+  .build();
+```
+
+## テストの実行
 
 ### コマンドライン
 
@@ -341,263 +472,119 @@ describe("ブランチ名の検証", () => {
 pnpm test
 
 # 特定のテストファイルを実行
-pnpm test src/core/worktree/validate.test.ts
+node --test src/core/worktree/create.test.ts
 
 # パターンに一致するテストを実行
-pnpm test -- --test-name-pattern="validate"
+node --test --test-name-pattern="validation"
 
-# ウォッチモードでテストを実行
-pnpm test -- --watch
+# ウォッチモードで実行
+node --test --watch
 
-# 詳細出力で実行
-pnpm test -- --test-reporter=spec
+# カバレッジ付きで実行
+node --test --experimental-test-coverage
 ```
 
-### VS Code統合
+### IDE統合
 
-VS Codeでテストを実行するよう設定：
+#### VS Code
 
-```json
-// .vscode/tasks.json
-{
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "現在のテストファイルを実行",
-      "type": "npm",
-      "script": "test",
-      "args": ["${file}"],
-      "problemMatcher": [],
-      "group": {
-        "kind": "test",
-        "isDefault": true
-      }
-    }
-  ]
-}
-```
-
-### テストのデバッグ
-
-VS Codeでテストをデバッグ：
+`.vscode/launch.json`に追加：
 
 ```json
-// .vscode/launch.json
 {
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "現在のテストをデバッグ",
-      "program": "${workspaceFolder}/node_modules/.bin/tsx",
-      "args": [
-        "--test",
-        "${file}"
-      ],
-      "console": "integratedTerminal",
-      "skipFiles": ["<node_internals>/**"]
-    }
-  ]
+  "type": "node",
+  "request": "launch",
+  "name": "Run Current Test File",
+  "program": "${file}",
+  "args": ["--test"],
+  "console": "integratedTerminal",
+  "skipFiles": ["<node_internals>/**"]
 }
 ```
 
 ## ベストプラクティス
 
-### 1. テストをシンプルに保つ
+### 1. テストの独立性
 
-各テストは1つの動作を検証すべき：
-
-```typescript
-// 良い: 単一責任
-test("ドットで始まる名前を拒否する", () => {
-  const result = validateWorktreeName(".hidden");
-  assert.ok(!result.ok);
-});
-
-// 悪い: 複数のことをテスト
-test("名前を検証する", () => {
-  assert.ok(validateWorktreeName("valid").ok);
-  assert.ok(!validateWorktreeName(".hidden").ok);
-  assert.ok(!validateWorktreeName("").ok);
-  assert.ok(!validateWorktreeName("with/slash").ok);
-});
-```
-
-### 2. 説明的なアサーションを使用
-
-失敗を明確に：
+各テストは独立している必要があります：
 
 ```typescript
-// 良い: 明確な失敗メッセージ
-assert.equal(result.value, "expected", "結果は期待値と一致すべき");
-assert.match(error.message, /見つかりません/, "エラーはファイルが見つからないことを示すべき");
-
-// より良い: カスタムアサーションメッセージ
-if (!result.ok) {
-  assert.fail(`成功を期待しましたがエラーが発生しました: ${result.error.message}`);
-}
-```
-
-### 3. テストの相互依存を避ける
-
-テストは任意の順序で実行できるべき：
-
-```typescript
-// 悪い: 前のテストに依存
-let sharedState: string;
-
-test("最初のテスト", () => {
-  sharedState = "value";
-});
-
-test("2番目のテスト", () => {
-  assert.equal(sharedState, "value"); // 単独で実行すると失敗！
-});
-
 // 良い: 独立したテスト
-test("最初のテスト", () => {
-  const state = createState();
-  assert.ok(state.isValid());
+it("should create worktree", async () => {
+  const result = await createWorktree("feature");
+  assert.strictEqual(result.ok, true);
 });
 
-test("2番目のテスト", () => {
-  const state = createState();
-  state.modify();
-  assert.ok(state.isModified());
+// 悪い: 前のテストに依存
+it("should list created worktree", async () => {
+  // 前のテストが"feature"を作成したと仮定
+  const result = await listWorktrees();
+  assert(result.value.some(w => w.name === "feature"));
 });
 ```
 
-### 4. 外部依存関係をモック
+### 2. 明確なテスト構造
 
-常に外部システムをモック：
+Arrange-Act-Assertパターンに従う：
 
 ```typescript
-// ファイルシステム操作をモック
-mock.module("node:fs/promises", {
-  readFile: async (path: string) => {
-    if (path === "/test/file.txt") {
-      return "テストコンテンツ";
+it("should handle missing branch", async () => {
+  // Arrange
+  mockGit.execute.mockImplementation((args) => {
+    if (args.includes("rev-parse")) {
+      return Result.error(new Error("unknown revision"));
     }
-    throw new Error("ファイルが見つかりません");
-  },
-  writeFile: async () => {
-    // 成功した書き込みをシミュレート
-  }
-});
-
-// 子プロセスの生成をモック
-mock.module("node:child_process", {
-  spawn: (command: string, args: string[]) => {
-    return {
-      stdout: { on: () => {} },
-      stderr: { on: () => {} },
-      on: (event: string, callback: Function) => {
-        if (event === "close") {
-          callback(0); // 成功をシミュレート
-        }
-      }
-    };
-  }
-});
-```
-
-### 5. エッジケースをテスト
-
-境界条件を忘れずに：
-
-```typescript
-describe("配列処理", () => {
-  test("空の配列を処理する", () => {
-    const result = processArray([]);
-    assert.deepEqual(result, []);
+    return Result.ok("");
   });
   
-  test("単一要素を処理する", () => {
-    const result = processArray([1]);
-    assert.deepEqual(result, [1]);
-  });
+  // Act
+  const result = await createWorktree("feature", "non-existent");
   
-  test("null要素を処理する", () => {
-    const result = processArray([1, null, 3]);
-    assert.deepEqual(result, [1, 3]);
-  });
+  // Assert
+  assert.strictEqual(result.ok, false);
+  assert.match(result.error.message, /branch.*not.*found/i);
+});
+```
+
+### 3. 意味のあるテストデータ
+
+現実的なテストデータを使用：
+
+```typescript
+// 良い: 現実的なデータ
+const testBranch = "feature/user-authentication";
+const testPath = "/home/user/projects/myapp";
+
+// 悪い: 意味のないデータ
+const testBranch = "foo";
+const testPath = "/test";
+```
+
+### 4. エラーメッセージのテスト
+
+デバッグのためにエラーメッセージをテスト：
+
+```typescript
+it("should provide helpful error message", async () => {
+  const result = await createWorktree("my/feature");
   
-  test("非常に大きな配列を処理する", () => {
-    const largeArray = Array(10000).fill(1);
-    const result = processArray(largeArray);
-    assert.equal(result.length, 10000);
-  });
-});
-```
-
-## よくある落とし穴
-
-### 1. 実装の詳細をテスト
-
-実装ではなく動作をテスト：
-
-```typescript
-// 悪い: 実装をテスト
-test("forEachを使用して反復する", () => {
-  const spy = mock.method(Array.prototype, "forEach");
-  processItems([1, 2, 3]);
-  assert.ok(spy.mock.calls.length > 0);
-});
-
-// 良い: 動作をテスト
-test("すべてのアイテムを処理する", () => {
-  const result = processItems([1, 2, 3]);
-  assert.deepEqual(result, [2, 4, 6]);
-});
-```
-
-### 2. 不完全なモック
-
-モックがすべての使用メソッドをカバーすることを確認：
-
-```typescript
-// 悪い: 不完全なモック
-mock.module("../git/executor", {
-  gitExecutor: {
-    exec: async () => Result.ok("") // execLinesが欠落！
+  assert.strictEqual(result.ok, false);
+  if (!result.ok) {
+    // エラーメッセージがユーザーに役立つことを確認
+    assert.match(result.error.message, /cannot contain/);
+    assert.match(result.error.message, /slash/);
   }
-});
-
-// 良い: 完全なモック
-mock.module("../git/executor", {
-  gitExecutor: {
-    exec: async () => Result.ok(""),
-    execLines: async () => Result.ok([])
-  }
-});
-```
-
-### 3. asyncの忘れ
-
-非同期操作は常にawait：
-
-```typescript
-// 悪い: awaitが欠落
-test("非同期テスト", () => {
-  const result = asyncOperation(); // Promiseを返す！
-  assert.ok(result.ok); // 常に失敗
-});
-
-// 良い: 適切な非同期処理
-test("非同期テスト", async () => {
-  const result = await asyncOperation();
-  assert.ok(result.ok);
 });
 ```
 
 ## まとめ
 
-Phantomのユニットテストは以下に焦点を当てています：
-- **分離**: コンポーネントを独立してテスト
-- **明確性**: 明確なテスト名とアサーション
-- **カバレッジ**: すべてのコードパスをテスト
-- **速度**: 開発者への高速フィードバック
-- **保守性**: コードと共に進化するテスト
+Phantomのユニットテスト：
 
-これらのパターンと実践に従うことで、バグを早期にキャッチし、各コンポーネントの期待される動作を文書化する堅牢なテストスイートが確保されます。
+1. **ネイティブツール** - Node.js組み込みテストランナーを使用
+2. **すべてをモック** - テスト対象を分離
+3. **振る舞いをテスト** - 実装ではなく結果に焦点を当てる
+4. **明確な構造** - 整理された読みやすいテスト
+5. **高速実行** - テストあたりミリ秒
+
+これらのパターンに従うことで、コードの正確性に対する信頼を与える、信頼性が高く保守可能なテストが保証されます。

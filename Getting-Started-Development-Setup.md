@@ -1,147 +1,186 @@
 # Development Setup
 
-This guide covers setting up your development environment for working with Phantom.
+This guide will help you set up your development environment for contributing to Phantom.
 
 ## Prerequisites
 
 ### Required Software
 
-1. **Node.js** (v22.0.0 or higher)
-   - Download from [nodejs.org](https://nodejs.org)
-   - Verify installation: `node --version`
-   - Source: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
+- **Node.js** v22.0.0 or higher
+  - Check version: `node --version`
+  - Install from [nodejs.org](https://nodejs.org/) or use a version manager like [nvm](https://github.com/nvm-sh/nvm)
 
-2. **Git** (v2.15.0 or higher for worktree support)
-   - Download from [git-scm.com](https://git-scm.com)
-   - Verify installation: `git --version`
+- **pnpm** v10.8.1 or higher (recommended)
+  - Install: `npm install -g pnpm`
+  - Or use corepack: `corepack enable pnpm`
 
-3. **pnpm** (v9.0.0 or higher)
-   - Install: `npm install -g pnpm`
-   - Verify installation: `pnpm --version`
-   - Source: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
+- **Git** (with worktree support)
+  - Check version: `git --version`
+  - Worktree support requires Git 2.5.0+
 
-### Recommended Tools
+### Optional Tools
 
-- **VS Code** with TypeScript extension
-- **GitHub CLI** for PR/issue management
-- **tmux** for enhanced terminal management
+- **Visual Studio Code** - Recommended IDE with TypeScript support
+- **GitHub CLI** - For easier PR and issue management
 
-## Setting Up the Development Environment
+## Setting Up the Repository
 
-### 1. Clone the Repository
+### 1. Fork and Clone
 
 ```bash
-git clone https://github.com/aku11i/phantom.git
+# Fork the repository on GitHub first, then:
+git clone https://github.com/YOUR_USERNAME/phantom.git
 cd phantom
 ```
 
 ### 2. Install Dependencies
 
 ```bash
+# Using pnpm (recommended)
 pnpm install
+
+# Or using npm
+npm install
 ```
 
-This installs all development dependencies. Note that Phantom has zero runtime dependencies.
-
-### 3. Build the Project
+### 3. Verify Installation
 
 ```bash
-pnpm build
-```
+# Run the CLI from source
+pnpm start
 
-This runs the TypeScript compiler and creates the distribution files.
-Source: [build.ts](https://github.com/aku11i/phantom/blob/main/build.ts)
-
-### 4. Run Tests
-
-```bash
+# Run tests
 pnpm test
+
+# Run all quality checks
+pnpm ready
 ```
 
-Ensures everything is working correctly with the Node.js built-in test runner.
-Source: [package.json#L11](https://github.com/aku11i/phantom/blob/main/package.json#L11)
+## Development Workflow
 
-### 5. Link for Local Development
+### Available Scripts
 
-To use your development version globally:
+Source: [package.json#L12-L20](https://github.com/aku11i/phantom/blob/main/package.json#L12-L20)
+
+| Script | Description | Command |
+|--------|-------------|---------|
+| `start` | Run CLI from source | `pnpm start` |
+| `build` | Build the project | `pnpm build` |
+| `test` | Run unit tests | `pnpm test` |
+| `lint` | Check code quality | `pnpm lint` |
+| `fix` | Auto-fix code issues | `pnpm fix` |
+| `typecheck` | Check TypeScript types | `pnpm typecheck` |
+| `ready` | Run all checks | `pnpm ready` |
+
+### Before Committing
+
+Always run the following command to ensure your code meets quality standards:
 
 ```bash
-pnpm link --global
+pnpm ready
 ```
 
-Now you can use `phantom` commands anywhere on your system.
+This runs:
+1. Code formatting and auto-fix (`pnpm fix`)
+2. TypeScript type checking (`pnpm typecheck`)
+3. Unit tests (`pnpm test`)
 
-## Development Scripts
+## IDE Setup
 
-Available npm scripts for development:
+### Visual Studio Code
 
-```bash
-pnpm typecheck   # Run TypeScript type checking
-pnpm lint        # Run Biome linter
-pnpm test        # Run all tests
-pnpm ready       # Run all checks (lint, typecheck, test)
-pnpm build       # Build the project
+The project includes VS Code configuration. Install recommended extensions:
+
+1. **TypeScript** - Built-in TypeScript support
+2. **Biome** - For linting and formatting
+
+### TypeScript Configuration
+
+Source: [tsconfig.json](https://github.com/aku11i/phantom/blob/main/tsconfig.json)
+
+The project uses:
+- TypeScript 5.8+ with native preview features
+- ES2023 target with ES modules
+- Strict type checking enabled
+- Node.js module resolution
+
+## Project Structure
+
+```
+phantom/
+├── src/                    # Source code
+│   ├── bin/               # Entry points
+│   ├── cli/               # CLI layer
+│   │   ├── handlers/      # Command handlers
+│   │   └── output.ts      # Output formatting
+│   └── core/              # Business logic
+│       ├── worktree/      # Worktree operations
+│       ├── git/           # Git operations
+│       └── process/       # Process utilities
+├── dist/                  # Built output (git-ignored)
+├── package.json           # Project configuration
+├── tsconfig.json         # TypeScript configuration
+├── biome.json           # Code quality configuration
+└── build.ts             # Build script
 ```
 
-Source: [package.json#L7-L13](https://github.com/aku11i/phantom/blob/main/package.json#L7-L13)
+## Development Guidelines
 
-## IDE Configuration
+### Code Style
 
-### VS Code Settings
+Source: [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)
 
-Create `.vscode/settings.json`:
+- **Formatter**: Biome with specific rules
+  - Indent style: Tab
+  - Quote style: Double quotes
+  - Semicolons: Always
+- **Linter**: Recommended rules with some customizations
+- **No code comments** - Write self-documenting code
 
-```json
-{
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "biomejs.biome",
-  "typescript.tsdk": "node_modules/typescript/lib"
-}
-```
+### Architecture Principles
 
-### Biome Configuration
+Source: [CLAUDE.md#L26-L31](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L26-L31)
 
-The project uses Biome for linting and formatting. Configuration is in [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json).
-
-Key settings:
-- Indentation: tabs
-- Line width: 120
-- Quote style: single quotes
-
-## Environment Variables
-
-During development, you may want to set:
-
-```bash
-export NODE_ENV=development
-```
-
-For testing phantom shells:
-- `PHANTOM=1` - Set automatically in phantom shells
-- `PHANTOM_NAME` - Current worktree name
-- `PHANTOM_PATH` - Absolute path to worktree
+- **Single Responsibility**: Each module has one clear purpose
+- **Separation of Concerns**: CLI and core logic are separated
+- **Testability**: Core modules are framework-agnostic
+- **No Duplication**: Common operations are centralized
 
 ## Troubleshooting
 
 ### Common Issues
 
-1. **Node version mismatch**
-   - Use Node.js v22 or higher
-   - Consider using [nvm](https://github.com/nvm-sh/nvm) for version management
+1. **Node.js Version Error**
+   - Ensure you have Node.js v22+
+   - Use `nvm` to manage Node versions
 
-2. **pnpm not found**
+2. **pnpm Not Found**
    - Install globally: `npm install -g pnpm`
+   - Or enable corepack: `corepack enable pnpm`
 
-3. **Type errors**
+3. **TypeScript Errors**
    - Run `pnpm typecheck` to see detailed errors
-   - Ensure all dependencies are installed
+   - Ensure your IDE uses the project's TypeScript version
 
-4. **Test failures**
-   - Check Node.js version compatibility
-   - Run `pnpm ready` to ensure all checks pass
+4. **Test Failures**
+   - Run `pnpm test` to see failing tests
+   - Check that you're using Node.js v22+
 
 ## Next Steps
 
-- Read the [Architecture Overview](https://github.com/aku11i/phantom/wiki/Architecture-Overview) to understand the codebase structure
-- Check out [Core Concepts](https://github.com/aku11i/phantom/wiki/Core-Concepts) for key terminology
-- See [Quick Start](https://github.com/aku11i/phantom/wiki/Quick-Start) to start using Phantom
+- Read the [Quick Start Guide](https://github.com/aku11i/phantom/wiki/Getting-Started-Quick-Start) to understand basic usage
+- Review [Architecture Overview](https://github.com/aku11i/phantom/wiki/Getting-Started-Architecture-Overview) to understand the system design
+- Check [Core Concepts](https://github.com/aku11i/phantom/wiki/Getting-Started-Core-Concepts) for terminology and concepts
+
+## Contributing
+
+1. Create a feature branch
+2. Make your changes
+3. Run `pnpm ready` to ensure quality
+4. Submit a pull request
+
+All contributions must:
+- Be written in English
+- Follow existing code patterns
+- Include tests for new functionality
+- Pass all quality checks

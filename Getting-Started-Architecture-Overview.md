@@ -1,29 +1,8 @@
 # Architecture Overview
 
-Phantom follows a clean, layered architecture designed for maintainability, testability, and extensibility. This document provides a high-level overview of the system design.
+This document provides a high-level overview of Phantom's system architecture and design principles.
 
-## Design Principles
-
-### 1. Single Responsibility Principle
-Each module has one clear, well-defined responsibility. This makes the codebase easier to understand, test, and modify.
-
-### 2. Separation of Concerns
-Clear boundaries between:
-- **CLI Layer**: User interaction and command handling
-- **Core Layer**: Business logic and Git operations
-- **Type Layer**: Shared type definitions and utilities
-
-### 3. Zero Dependencies
-Phantom has no runtime dependencies, using only Node.js built-in modules. This ensures:
-- Fast installation
-- Reduced security vulnerabilities
-- Predictable behavior
-- Easy distribution
-
-### 4. Type Safety
-Uses TypeScript with strict mode and a Result<T, E> pattern for error handling, inspired by Rust.
-
-## High-Level Architecture
+## System Architecture
 
 ```mermaid
 graph TB
@@ -37,18 +16,18 @@ graph TB
         Errors[Error Handler]
     end
     
-    subgraph "Core Layer"
+    subgraph "Core Business Logic"
         Worktree[Worktree Operations]
-        Process[Process Execution]
         Git[Git Operations]
+        Process[Process Execution]
         Paths[Path Management]
         Types[Type System]
     end
     
-    subgraph "System"
+    subgraph "External Systems"
         FS[File System]
-        GitBin[Git Binary]
-        Shell[User Shell]
+        GitCLI[Git CLI]
+        Shell[System Shell]
     end
     
     CLI --> Handlers
@@ -56,189 +35,268 @@ graph TB
     Handlers --> Errors
     Handlers --> Worktree
     Handlers --> Process
+    
     Worktree --> Git
     Worktree --> Paths
-    Process --> Paths
-    Git --> GitBin
-    Process --> Shell
+    Worktree --> Types
+    
+    Process --> Types
+    
+    Git --> GitCLI
     Paths --> FS
+    Process --> Shell
 ```
 
-## Layer Responsibilities
+## Design Principles
 
-### CLI Layer (`src/cli/`)
-Handles all user-facing interactions:
-- **Command Handlers** (`handlers/`): Orchestrate business logic
-- **Output Formatting** (`output.ts`): Consistent console output
-- **Error Handling** (`errors.ts`): User-friendly error messages
+### 1. Layered Architecture
 
-### Core Layer (`src/core/`)
-Contains all business logic:
-- **Worktree Operations** (`worktree/`): Core worktree management
-- **Process Execution** (`process/`): Command and shell spawning
-- **Git Operations** (`git/`): Git command abstractions
-- **Path Management** (`paths.ts`): Centralized path handling
-- **Type System** (`types/`): Shared types and Result pattern
+Source: [CLAUDE.md#L26-L31](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L26-L31)
 
-## Key Architectural Decisions
+The architecture follows a clean layered approach:
 
-### 1. Result Type Pattern
-Instead of throwing exceptions, Phantom uses a Result<T, E> type:
+- **CLI Layer**: Handles user interaction, command parsing, and output formatting
+- **Core Layer**: Contains business logic, independent of CLI framework
+- **External Layer**: Interfaces with system resources (Git, file system, shell)
+
+### 2. Separation of Concerns
+
+Each module has a single, well-defined responsibility:
+
+- **Command Handlers**: Orchestrate operations, no business logic
+- **Core Modules**: Business logic, no CLI dependencies
+- **Git Operations**: Centralized Git command execution
+- **Process Execution**: Unified process spawning and management
+
+### 3. Functional Error Handling
+
+Source: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+
+Uses a `Result<T, E>` type pattern for explicit error handling:
 
 ```typescript
 type Result<T, E = Error> = 
   | { ok: true; value: T }
-  | { ok: false; error: E };
+  | { ok: false; error: E }
 ```
 
-Benefits:
-- Explicit error handling
-- Type-safe error propagation
-- Easier testing
-- Better documentation
+This enables:
+- Explicit error states
+- Type-safe error handling
+- No exceptions for expected errors
+- Composable error handling
 
-Source: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+## Component Overview
 
-### 2. Centralized Git Executor
-All Git commands go through a single executor:
+### CLI Components
 
-```typescript
-class GitExecutor {
-  async exec(args: string[]): Promise<Result<string>>
-}
+Located in `src/cli/`:
+
+- **handlers/**: Command implementations
+  - Each command has its own handler file
+  - Handlers orchestrate core operations
+  - Minimal business logic
+
+- **output.ts**: Centralized console output
+  - Consistent formatting
+  - Table rendering for lists
+  - Error message formatting
+
+- **errors.ts**: CLI error handling
+  - Exit codes management
+  - User-friendly error messages
+
+### Core Components
+
+Located in `src/core/`:
+
+#### Worktree Module (`worktree/`)
+
+Manages Git worktree operations:
+
+- **create.ts**: Creates new worktrees
+- **delete.ts**: Removes worktrees
+- **list.ts**: Lists existing worktrees
+- **where.ts**: Locates worktree paths
+- **validate.ts**: Validates worktree names and states
+
+#### Git Module (`git/`)
+
+Source: [src/core/git/](https://github.com/aku11i/phantom/blob/main/src/core/git/)
+
+Centralizes Git operations:
+
+- **executor.ts**: Main Git command executor
+- **libs/**: Specific Git operation wrappers
+  - `add-worktree.ts`: Worktree creation
+  - `get-current-branch.ts`: Branch detection
+  - `get-git-root.ts`: Repository root finding
+
+#### Process Module (`process/`)
+
+Handles external process execution:
+
+- **spawn.ts**: Core process spawning logic
+- **exec.ts**: Command execution in worktrees
+- **shell.ts**: Interactive shell sessions
+
+#### Supporting Modules
+
+- **paths.ts**: Centralized path management
+- **version.ts**: Version information
+- **types/**: Shared type definitions
+
+## Data Flow
+
+### Command Execution Flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant CLI
+    participant Handler
+    participant Core
+    participant Git
+    participant FS
+    
+    User->>CLI: phantom create feature
+    CLI->>Handler: ParsedCommand
+    Handler->>Core: validateWorktreeName()
+    Core-->>Handler: Result<void>
+    
+    Handler->>Core: createWorktree()
+    Core->>Git: getBranch()
+    Git-->>Core: currentBranch
+    
+    Core->>Git: addWorktree()
+    Git->>FS: git worktree add
+    FS-->>Git: success
+    
+    Git-->>Core: Result<WorktreeInfo>
+    Core-->>Handler: Result<WorktreeInfo>
+    Handler->>CLI: Format output
+    CLI->>User: Success message
 ```
 
-Benefits:
-- Consistent error handling
-- Easy to mock for testing
-- Single point for Git configuration
+### Error Handling Flow
 
-Source: [src/core/git/executor.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/executor.ts)
-
-### 3. Path Abstraction
-All path operations use centralized management:
-
-```typescript
-const paths = {
-  gitRoot: () => Result<string>,
-  phantomDir: () => Result<string>,
-  worktreeDir: (name: string) => Result<string>
-}
+```mermaid
+graph LR
+    A[Operation] --> B{Success?}
+    B -->|Yes| C[Return Result.ok]
+    B -->|No| D[Create Error]
+    D --> E[Return Result.error]
+    E --> F[Handler checks result]
+    F --> G[Format error message]
+    G --> H[Exit with code]
 ```
 
-Benefits:
-- Consistent path resolution
-- Platform independence
-- Easy to test with mocks
+## Key Architectural Decisions
 
-Source: [src/core/paths.ts](https://github.com/aku11i/phantom/blob/main/src/core/paths.ts)
+### 1. Zero Runtime Dependencies
 
-## Module Structure
+Source: [package.json#L50](https://github.com/aku11i/phantom/blob/main/package.json#L50)
 
-```
-src/
-├── bin/
-│   └── phantom.ts          # Entry point
-├── cli/
-│   ├── handlers/           # Command implementations
-│   │   ├── create.ts      # Create command
-│   │   ├── delete.ts      # Delete command
-│   │   ├── exec.ts        # Exec command
-│   │   ├── list.ts        # List command
-│   │   ├── shell.ts       # Shell command
-│   │   └── where.ts       # Where command
-│   ├── output.ts          # Console formatting
-│   └── errors.ts          # Error handling
-└── core/
-    ├── worktree/          # Worktree logic
-    │   ├── create.ts      # Creation logic
-    │   ├── delete.ts      # Deletion logic
-    │   ├── list.ts        # Listing logic
-    │   └── validate.ts    # Validation
-    ├── process/           # Process handling
-    │   ├── exec.ts        # Command execution
-    │   ├── shell.ts       # Shell spawning
-    │   └── spawn.ts       # Shared spawning
-    ├── git/               # Git operations
-    │   ├── executor.ts    # Git executor
-    │   └── libs/          # Git helpers
-    ├── paths.ts           # Path management
-    └── types/             # Type definitions
-        └── result.ts      # Result type
-```
+- No external runtime dependencies
+- Faster installation and execution
+- Reduced security surface area
+- Simplified deployment
 
-## Error Handling Strategy
+### 2. TypeScript with ESM
 
-Errors are handled at appropriate levels:
+- Modern ES modules throughout
+- Type safety at compile time
+- Better IDE support
+- Tree-shaking capable
 
-1. **Core Layer**: Returns Result types with detailed errors
-2. **CLI Layer**: Transforms errors into user-friendly messages
-3. **Exit Codes**: Consistent exit codes for scripting
+### 3. Native Node.js Features
 
-Example flow:
-```typescript
-// Core layer
-function createWorktree(name: string): Result<string> {
-  if (!isValidName(name)) {
-    return Result.err(new ValidationError("Invalid name"));
-  }
-  // ...
-}
+- Uses Node.js built-in test runner
+- Native module mocking for tests
+- Built-in child process handling
+- No external test frameworks
 
-// CLI layer
-const result = createWorktree(name);
-if (!result.ok) {
-  output.error(formatError(result.error));
-  process.exit(1);
-}
+### 4. Git CLI Integration
+
+- Delegates to Git CLI for operations
+- No Git library dependencies
+- Ensures compatibility with Git versions
+- Leverages Git's battle-tested code
+
+## Module Dependencies
+
+```mermaid
+graph TD
+    CLI[CLI Layer]
+    Core[Core Layer]
+    Git[Git Operations]
+    Process[Process Utils]
+    Types[Type Definitions]
+    
+    CLI --> Core
+    CLI --> Types
+    Core --> Git
+    Core --> Process
+    Core --> Types
+    Git --> Types
+    Process --> Types
+    
+    style CLI fill:#f9f,stroke:#333,stroke-width:2px
+    style Core fill:#9ff,stroke:#333,stroke-width:2px
+    style Git fill:#ff9,stroke:#333,stroke-width:2px
 ```
 
-## Testing Architecture
-
-The architecture supports comprehensive testing:
-
-1. **Unit Tests**: Test individual functions with mocked dependencies
-2. **Integration Tests**: Test module interactions
-3. **Mock Strategy**: Use Node.js built-in `mock.module()`
-
-Example:
-```typescript
-mock.module("../git/executor", {
-  namedExports: {
-    GitExecutor: class {
-      async exec() {
-        return Result.ok("mocked output");
-      }
-    }
-  }
-});
-```
+Key rules:
+- CLI depends on Core (never reverse)
+- Core modules are independent of CLI
+- Shared types in `types/` module
+- No circular dependencies
 
 ## Security Considerations
 
-1. **Input Validation**: All user inputs validated before use
-2. **Path Traversal Protection**: Names cannot contain path separators
-3. **Command Injection Prevention**: No shell interpolation in Git commands
-4. **Privilege Separation**: Runs with user privileges only
+### Input Validation
+
+- All user inputs are validated
+- Worktree names are sanitized
+- Path traversal prevention
+- Command injection protection
+
+### Process Execution
+
+- Commands are properly escaped
+- Shell execution is explicit
+- Environment variables are controlled
+- No eval or dynamic code execution
 
 ## Performance Characteristics
 
-1. **Startup Time**: Minimal due to zero dependencies
-2. **Memory Usage**: Low footprint, no persistent processes
-3. **Disk Usage**: Worktrees stored in `.git/phantom/worktrees/`
-4. **Scalability**: Handles hundreds of worktrees efficiently
+### Startup Time
 
-## Future Extensibility
+- Minimal dependencies = fast startup
+- Direct execution without runtime overhead
+- Bundled with esbuild for optimization
 
-The architecture supports future enhancements:
+### Memory Usage
 
-1. **Plugin System**: Command handlers can be extended
-2. **Alternative VCS**: Git operations are abstracted
-3. **UI Additions**: Core logic is UI-agnostic
-4. **Configuration**: Path management supports config files
+- Lightweight process footprint
+- No persistent daemons
+- Garbage collected after execution
 
-## Next Steps
+### Scalability
 
-- Explore [Module Structure](https://github.com/aku11i/phantom/wiki/Module-Structure) for detailed component documentation
-- Read [System Design](https://github.com/aku11i/phantom/wiki/System-Design) for design patterns
-- Check [Data Flow](https://github.com/aku11i/phantom/wiki/Data-Flow) for operation sequences
+- Stateless operation
+- Can manage many worktrees
+- Parallel operation support
+- Linear complexity for most operations
+
+## Future Architecture Considerations
+
+The architecture is designed to support:
+
+1. **Plugin System**: Modular extensions
+2. **Configuration**: User preferences
+3. **Remote Operations**: Network worktree support
+4. **Performance Monitoring**: Metrics collection
+5. **Advanced Git Features**: Submodules, sparse checkout
+
+The clean separation of concerns and modular design make these enhancements possible without major refactoring.

@@ -1,223 +1,241 @@
 # システム設計
 
-このドキュメントでは、Phantomの全体的なシステムアーキテクチャと、コードベース全体で採用されている設計パターンについて詳しく説明します。
+[English](./Architecture-System-Design.md) | **日本語**
 
-## 設計哲学
+このドキュメントでは、Phantomの全体的なアーキテクチャ、デザインパターン、アーキテクチャ上の決定事項について説明します。
 
-### 原則
+## アーキテクチャ概要
 
-1. **シンプルさ第一**: 複雑なソリューションよりもシンプルなソリューションを選択
-2. **ユーザー体験**: 開発者の生産性を最適化
-3. **信頼性**: 明確なエラーメッセージで優雅に失敗
-4. **パフォーマンス**: 高速な起動と実行
-5. **保守性**: クリーンで読みやすく、テスト可能なコード
-
-### 制約
-
-- ゼロランタイム依存関係
-- Node.jsビルトインのみ使用
-- クロスプラットフォーム互換性
-- Git worktree機能の可用性
-
-## システムアーキテクチャ
-
-### 3層アーキテクチャ
+Phantomは明確な関心の分離を持つ**レイヤードアーキテクチャ**に従っています：
 
 ```mermaid
-graph TB
-    subgraph "プレゼンテーション層"
-        CLI[CLIインターフェース]
-        Output[コンソール出力]
+graph TD
+    subgraph "ユーザーインターフェースレイヤー"
+        CLI[CLIエントリーポイント]
+        Commands[コマンドパーサー]
     end
     
-    subgraph "ビジネスロジック層"
-        Core[コア操作]
-        Validation[入力検証]
-        Transform[データ変換]
+    subgraph "アプリケーションレイヤー"
+        Handlers[コマンドハンドラー]
+        Output[出力フォーマット]
+        ErrorHandler[エラーハンドリング]
     end
     
-    subgraph "データアクセス層"
-        Git[Gitコマンド]
+    subgraph "ドメインレイヤー"
+        Worktree[Worktreeドメイン]
+        Git[Gitドメイン]
+        Process[プロセスドメイン]
+    end
+    
+    subgraph "インフラストラクチャレイヤー"
+        GitCLI[Git CLIラッパー]
         FileSystem[ファイルシステム]
-        Process[プロセス生成]
+        Shell[シェル実行]
     end
     
-    CLI --> Core
-    Core --> Validation
-    Core --> Transform
-    Transform --> Git
-    Transform --> FileSystem
-    Transform --> Process
+    CLI --> Commands
+    Commands --> Handlers
+    Handlers --> Output
+    Handlers --> ErrorHandler
+    Handlers --> Worktree
+    Handlers --> Process
+    
+    Worktree --> Git
+    Process --> Shell
+    Git --> GitCLI
+    
+    style CLI fill:#f9f,stroke:#333
+    style Handlers fill:#9ff,stroke:#333
+    style Worktree fill:#ff9,stroke:#333
+    style GitCLI fill:#9f9,stroke:#333
 ```
 
-### 層の責任
+## 設計原則
 
-#### プレゼンテーション層
-- コマンドライン引数の解析
-- ユーザー向けの出力フォーマット
-- ユーザーインタラクションの処理
-- 適切な終了コードでの終了
+### 1. 単一責任の原則（SRP）
 
-#### ビジネスロジック層
-- phantom操作の実装
-- 入力の検証
-- 層間のデータ変換
-- ビジネスルールの適用
+ソース: [CLAUDE.md#L26-L31](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L26-L31)
 
-#### データアクセス層
-- Gitコマンドの実行
-- ファイルシステム操作の管理
-- 子プロセスの生成
-- システムインタラクションの抽象化
+各モジュールには変更する理由が1つだけあります：
 
-## 設計パターン
+- **CLIハンドラー**: コマンドインターフェースが変更されたときのみ変更
+- **コアロジック**: ビジネスルールが変更されたときのみ変更
+- **Git操作**: Git統合が変更されたときのみ変更
+- **プロセス管理**: 実行モデルが変更されたときのみ変更
+
+### 2. 依存関係逆転の原則（DIP）
+
+高レベルモジュールは低レベルモジュールに依存しません：
+
+```
+CLIレイヤー → コアレイヤー → インフラストラクチャ
+         ↖             ↙
+           インターフェース
+```
+
+### 3. 開放閉鎖の原則（OCP）
+
+アーキテクチャは拡張に対して開いており、変更に対して閉じています：
+
+- 既存のコードを変更せずに新しいコマンドを追加可能
+- エグゼキューターに新しいGit操作を追加可能
+- 出力フォーマットを拡張可能
+
+### 4. インターフェース分離の原則（ISP）
+
+モジュールは使用するインターフェースにのみ依存します：
+
+- CLIハンドラーはGitの内部を知らない
+- コアロジックはコンソール出力を知らない
+- Git操作はCLIコマンドを知らない
+
+## コアデザインパターン
 
 ### 1. Result型パターン
 
-**問題**: JavaScriptの例外ベースのエラーハンドリングは、エラーケースを見逃しやすい。
+ソース: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
 
-**解決策**: エラーを明示的にするResult<T, E>型。
+例外なしの関数型エラーハンドリング：
 
 ```typescript
 type Result<T, E = Error> = 
   | { ok: true; value: T }
-  | { ok: false; error: E };
+  | { ok: false; error: E }
 ```
 
-**利点**:
-- 強制的なエラーハンドリング
+利点：
+- 明示的なエラーハンドリング
 - 型安全なエラー伝播
-- 自己文書化されたAPI
-- テストの容易性
+- 構成可能な操作
+- 隠れた制御フローなし
 
-**実装**: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+使用例：
+```typescript
+function createWorktree(name: string): Result<WorktreeInfo> {
+  const validation = validateName(name);
+  if (!validation.ok) {
+    return validation;
+  }
+  
+  const creation = git.addWorktree(name);
+  if (!creation.ok) {
+    return creation;
+  }
+  
+  return Result.ok(creation.value);
+}
+```
 
 ### 2. コマンドパターン
 
-**問題**: 異なる動作を持つ複数のCLIコマンドには一貫した処理が必要。
-
-**解決策**: 各コマンドは標準インターフェースを持つ個別のハンドラーモジュール。
+各CLIコマンドはハンドラーとしてカプセル化されます：
 
 ```typescript
 interface CommandHandler {
-  execute(args: CommandArgs): Promise<void>;
+  execute(args: ParsedArgs): Promise<void>;
 }
 ```
 
-**利点**:
-- 新しいコマンドの追加が容易
-- 一貫したエラーハンドリング
-- 分離してテスト可能
-- 明確な関心の分離
+配置場所: [src/cli/handlers/](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/)
 
-**実装**: [src/cli/handlers/](https://github.com/aku11i/phantom/tree/main/src/cli/handlers)
+利点：
+- コマンドロジックの分離
+- テストが簡単
+- 新しいコマンドの追加が簡単
+- 一貫したインターフェース
 
-### 3. ファクトリーパターン
+### 3. ファサードパターン
 
-**問題**: 適切な初期化を伴う複雑なオブジェクト（GitExecutorなど）の作成。
+Git操作は簡素化されたインターフェースでラップされます：
 
-**解決策**: オブジェクト作成をカプセル化するファクトリー関数。
+ソース: [src/core/git/executor.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/executor.ts)
 
 ```typescript
-function createGitExecutor(options?: GitOptions): GitExecutor {
-  // 複雑な初期化ロジック
-  return new GitExecutor(options);
+class GitExecutor {
+  execute(args: string[]): Result<string>;
 }
 ```
 
-**利点**:
-- 作成ロジックのカプセル化
-- テストの容易性向上
-- 将来の拡張をサポート
-- 実装詳細の隠蔽
+これにより以下の複雑さが隠蔽されます：
+- プロセス生成
+- エラーハンドリング
+- 出力解析
+- 環境セットアップ
 
 ### 4. ストラテジーパターン
 
-**問題**: 異なるコマンドには異なる実行戦略（shell vs exec）が必要。
+プロセスの異なる実行戦略：
 
-**解決策**: 異なる実行モードのための個別の戦略実装。
+ソース: [src/core/process/](https://github.com/aku11i/phantom/blob/main/src/core/process/)
 
-```typescript
-interface ExecutionStrategy {
-  execute(command: string, args: string[]): Promise<Result<void>>;
-}
+- `exec.ts`: 一回限りのコマンド実行
+- `shell.ts`: インタラクティブシェルセッション
+- `spawn.ts`: コア生成ロジック
 
-class ShellStrategy implements ExecutionStrategy { }
-class ExecStrategy implements ExecutionStrategy { }
-```
+## アーキテクチャレイヤー
 
-**利点**:
-- 柔軟な実行モード
-- 新しい戦略の追加が容易
-- コマンド間で再利用可能
-- 明確なインターフェース
+### 1. CLIレイヤー（`src/cli/`）
 
-### 5. シングルトンパターン（変形版）
+**責任:**
+- コマンドライン引数の解析
+- 適切なハンドラーへのルーティング
+- ユーザー向けの出力フォーマット
+- プロセス終了コードの処理
 
-**問題**: アプリケーション全体で一貫したGit実行動作が必要。
+**主要コンポーネント:**
+- コマンドハンドラー
+- 出力フォーマッター
+- エラーハンドラー
 
-**解決策**: Git操作のためのモジュールレベルシングルトン。
+**設計決定:**
+- ビジネスロジックなし
+- 薄いオーケストレーションレイヤー
+- コアに委譲
 
-```typescript
-// git/executor.ts
-const executor = new GitExecutor();
-export { executor as gitExecutor };
-```
+### 2. コアレイヤー（`src/core/`）
 
-**利点**:
-- 一貫したGit処理
-- オブジェクト作成の削減
-- テスト用モックが容易
-- 集中化された設定
+**責任:**
+- ビジネスロジックの実装
+- ドメインモデル管理
+- 検証ルール
+- コアアルゴリズム
 
-## エラーハンドリング戦略
+**主要モジュール:**
 
-### エラー型
+#### Worktreeモジュール
+ソース: [src/core/worktree/](https://github.com/aku11i/phantom/blob/main/src/core/worktree/)
 
-```typescript
-// 検証エラー
-class ValidationError extends Error {
-  constructor(message: string, public field?: string) {
-    super(message);
-  }
-}
+- phantomライフサイクルの管理
+- phantom名の検証
+- Git操作の調整
 
-// Git操作エラー
-class GitError extends Error {
-  constructor(message: string, public exitCode: number) {
-    super(message);
-  }
-}
+#### Gitモジュール
+ソース: [src/core/git/](https://github.com/aku11i/phantom/blob/main/src/core/git/)
 
-// ファイルシステムエラー
-class FileSystemError extends Error {
-  constructor(message: string, public path: string) {
-    super(message);
-  }
-}
-```
+- Git CLIコマンドのラップ
+- Git出力の解析
+- Gitエラーの処理
 
-### エラーフロー
+#### Processモジュール
+ソース: [src/core/process/](https://github.com/aku11i/phantom/blob/main/src/core/process/)
 
-```mermaid
-graph LR
-    Operation[コア操作] -->|Result.err| Handler[CLIハンドラー]
-    Handler -->|フォーマット| Output[エラー出力]
-    Output -->|終了コード| Process[プロセス終了]
-```
+- 子プロセスの生成
+- プロセスライフサイクルの管理
+- I/Oストリームの処理
 
-### 終了コード
+### 3. インフラストラクチャレイヤー
 
-- `0`: 成功
-- `1`: 一般的なエラー
-- `2`: 無効な引数
-- `3`: Git操作の失敗
-- `4`: ファイルシステムエラー
-- `5`: 検証エラー
+**責任:**
+- システムとのインタラクション
+- 外部ツール統合
+- I/O操作
 
-ソース: [src/cli/errors.ts](https://github.com/aku11i/phantom/blob/main/src/cli/errors.ts)
+**コンポーネント:**
+- ファイルシステムアクセス
+- プロセス生成
+- Git CLI実行
 
-## データフローパターン
+## データフローアーキテクチャ
 
 ### コマンド実行フロー
 
@@ -228,168 +246,249 @@ sequenceDiagram
     participant Handler
     participant Core
     participant Git
+    participant FS
     
     User->>CLI: phantom create feature
-    CLI->>Handler: parseArgs()
-    Handler->>Core: createWorktree()
-    Core->>Git: exec(['worktree', 'add'])
-    Git-->>Core: Result<output>
-    Core-->>Handler: Result<path>
-    Handler-->>CLI: formatOutput()
-    CLI-->>User: 成功メッセージ
+    activate CLI
+    
+    CLI->>Handler: route(command, args)
+    activate Handler
+    
+    Handler->>Core: validateWorktreeName(name)
+    activate Core
+    Core-->>Handler: Result<void>
+    deactivate Core
+    
+    alt 検証失敗
+        Handler->>CLI: formatError(error)
+        CLI->>User: エラーを表示
+    else 検証成功
+        Handler->>Core: createWorktree(name, branch)
+        activate Core
+        
+        Core->>Git: getCurrentBranch()
+        activate Git
+        Git->>FS: git branch --show-current
+        FS-->>Git: ブランチ名
+        Git-->>Core: Result<string>
+        deactivate Git
+        
+        Core->>Git: addWorktree(name, branch)
+        activate Git
+        Git->>FS: git worktree add
+        FS-->>Git: 成功
+        Git-->>Core: Result<WorktreeInfo>
+        deactivate Git
+        
+        Core-->>Handler: Result<WorktreeInfo>
+        deactivate Core
+        
+        Handler->>CLI: formatSuccess(info)
+        CLI->>User: 成功を表示
+    end
+    
+    deactivate Handler
+    deactivate CLI
 ```
 
-### 状態管理
+### エラー伝播フロー
 
-Phantomはステートレス - すべての状態は以下から導出されます：
-1. Gitリポジトリの状態
-2. ファイルシステムの状態
-3. コマンド引数
-
-設定ファイルやデータベースは使用されません。
-
-## 並行性モデル
-
-### プロセス生成
-
-競合を避けるため、すべてのGit操作は順次実行されます：
-
-```typescript
-class GitExecutor {
-  private queue: Promise<any> = Promise.resolve();
-  
-  async exec(args: string[]): Promise<Result<string>> {
-    this.queue = this.queue.then(() => this.runGit(args));
-    return this.queue;
-  }
-}
+```mermaid
+graph TB
+    A[Gitコマンド失敗] --> B[エラーResultを作成]
+    B --> C[コアに伝播]
+    C --> D[ドメインエラーに変換]
+    D --> E[ハンドラーに返す]
+    E --> F[ユーザーメッセージをフォーマット]
+    F --> G[終了コードを設定]
+    G --> H[ユーザーに表示]
+    
+    style A fill:#f99
+    style H fill:#9f9
 ```
 
-### 子プロセス管理
+## モジュールアーキテクチャ
 
-- インタラクティブコマンドのためのstdio継承
-- 非インタラクティブコマンドの出力キャプチャ
-- クリーンアップのための適切なシグナル処理
+### 依存関係グラフ
 
-## セキュリティ設計
+```mermaid
+graph TD
+    subgraph "エントリーポイント"
+        bin[bin/phantom.ts]
+    end
+    
+    subgraph "CLIレイヤー"
+        handlers[handlers/*]
+        output[output.ts]
+        errors[errors.ts]
+    end
+    
+    subgraph "コアレイヤー"
+        worktree[worktree/*]
+        git[git/*]
+        process[process/*]
+        paths[paths.ts]
+        types[types/*]
+    end
+    
+    bin --> handlers
+    handlers --> output
+    handlers --> errors
+    handlers --> worktree
+    handlers --> process
+    
+    worktree --> git
+    worktree --> paths
+    worktree --> types
+    
+    process --> types
+    git --> types
+    
+    style bin fill:#f9f
+    style handlers fill:#9ff
+    style worktree fill:#ff9
+```
+
+### モジュール境界
+
+1. **上向き依存なし**: コアはCLIからインポートしない
+2. **インターフェース境界**: モジュールは定義されたインターフェースを通じて通信
+3. **共有型**: `types/`モジュールの共通型
+4. **循環依存なし**: モジュール構造により強制
+
+## 状態管理
+
+### ステートレス設計
+
+Phantomはステートレスになるよう設計されています：
+
+- デーモンプロセスなし
+- 永続的な設定なし
+- バックグラウンドサービスなし
+- 各呼び出しは独立
+
+利点：
+- シンプルなメンタルモデル
+- 推論が簡単
+- 状態破損なし
+- 並列実行が安全
+
+### 状態ストアとしてのGit
+
+すべての状態はGitに保存されます：
+
+- `.git/worktrees/`のWorktree情報
+- Git refsのブランチ情報
+- カスタム状態ファイルなし
+
+## エラーハンドリングアーキテクチャ
+
+### エラーカテゴリー
+
+1. **検証エラー**
+   - 無効なphantom名
+   - 引数の欠落
+   - 無効なブランチ
+
+2. **Gitエラー**
+   - リポジトリが見つからない
+   - ブランチが存在しない
+   - Worktreeの競合
+
+3. **システムエラー**
+   - アクセス拒否
+   - ディスクフル
+   - プロセス失敗
+
+### エラーリカバリー戦略
+
+```mermaid
+graph LR
+    A[操作] --> B{回復可能？}
+    B -->|はい| C[リトライ/修正提案]
+    B -->|いいえ| D[クリーンな失敗]
+    C --> E[ユーザーアクション]
+    D --> F[コードで終了]
+    E --> A
+```
+
+## パフォーマンスアーキテクチャ
+
+### 最適化戦略
+
+1. **依存関係ゼロ**: 高速起動
+2. **バンドルされた実行可能ファイル**: 単一ファイル配布
+3. **遅延読み込み**: 必要なものだけをロード
+4. **直接Git CLI**: 抽象化オーバーヘッドなし
+
+### スケーラビリティの考慮事項
+
+- n個のworktreeに対してO(n)操作
+- 指数関数的アルゴリズムなし
+- 効率的なGitコマンド使用
+- 最小限のメモリフットプリント
+
+## セキュリティアーキテクチャ
 
 ### 入力検証
 
 すべてのユーザー入力が検証されます：
 
 ```typescript
-function validateWorktreeName(name: string): Result<string> {
-  if (!name) return Result.err("名前は空にできません");
-  if (name.includes('/')) return Result.err("無効な文字");
-  if (name.startsWith('.')) return Result.err("ドットで始めることはできません");
-  return Result.ok(name);
-}
-```
-
-### パストラバーサル防止
-
-- 検証なしでパスにユーザー入力を使用しない
-- すべてのパスはリポジトリ内で解決
-- シンボリックリンクは安全に処理
-
-### コマンドインジェクション防止
-
-- 引数のシェル解釈なし
-- spawnへの直接配列渡し
-- 必要に応じて引数をクォート
-
-## パフォーマンスの考慮事項
-
-### 起動パフォーマンス
-
-- ゼロ依存関係 = 高速起動
-- 可能な限り遅延読み込み
-- 最小限の初期化
-
-### メモリ使用量
-
-- ステートレス操作
-- キャッシュなし（Gitのキャッシュに依存）
-- 大きな出力にはストリームを使用
-
-### 最適化戦略
-
-1. **バッチ処理**: 複数のGit操作を結合
-2. **ショートサーキット**: エラー時の早期リターン
-3. **最小限のI/O**: 必要なものだけを読み取る
-
-## 拡張ポイント
-
-### 新しいコマンドの追加
-
-1. `src/cli/handlers/`にハンドラーを作成
-2. `src/core/`にコアロジックを実装
-3. CLIルーターに登録
-4. テストを追加
-
-### 新しいVCSのサポート
-
-1. Git操作をインターフェースに抽象化
-2. 代替バックエンドを実装
-3. 選択にストラテジーパターンを使用
-
-### プラグインアーキテクチャ（将来）
-
-```typescript
-interface PhantomPlugin {
-  name: string;
-  commands: CommandDefinition[];
-  hooks?: LifecycleHooks;
-}
-```
-
-## テスト戦略
-
-### ユニットテスト設計
-
-- すべての外部依存関係をモック
-- 成功と失敗のパスをテスト
-- アサーションにResult型を使用
-
-### 統合テスト設計
-
-- コマンドハンドラーをエンドツーエンドでテスト
-- Gitとファイルシステムのみをモック
-- ユーザー向けの動作を検証
-
-### モック戦略
-
-```typescript
-mock.module("../git/executor", {
-  namedExports: {
-    gitExecutor: mockGitExecutor
+function validateWorktreeName(name: string): Result<void> {
+  // パストラバーサルをチェック
+  if (name.includes('..') || name.includes('/')) {
+    return Result.error(new Error('無効な文字'));
   }
-});
+  // 追加の検証...
+}
 ```
 
-## 将来の検討事項
+### プロセス実行
 
-### 潜在的な改善
+安全なコマンド実行：
 
-1. **非同期操作**: 並列worktree操作
-2. **キャッシング**: パフォーマンス向上のためGitステータスをキャッシュ
-3. **フック**: コマンド前後のフック
-4. **設定**: ユーザー設定
+- デフォルトでシェル補間なし
+- インタラクティブセッション用の明示的なシェルモード
+- 制御された環境変数
 
-### シンプルさの維持
+## 将来のアーキテクチャに関する考慮事項
 
-追加機能は以下の条件を満たす必要があります：
-- ユーザー価値で複雑さを正当化
-- ゼロ依存関係の目標を維持
-- 既存のパターンに従う
-- 包括的なテストを含む
+### 拡張ポイント
+
+1. **プラグインシステム**
+   - コマンドプラグイン
+   - 出力フォーマットプラグイン
+   - Gitプロバイダープラグイン
+
+2. **設定システム**
+   - ユーザー設定
+   - リポジトリ設定
+   - グローバル設定
+
+3. **イベントシステム**
+   - ライフサイクルフック
+   - 進行状況レポート
+   - テレメトリー
+
+### アーキテクチャの不変条件
+
+これらは維持されなければなりません：
+
+1. ランタイム依存関係ゼロ
+2. ステートレス操作
+3. 単一の真実の源としてのGit
+4. クリーンなレイヤー分離
+5. 関数型エラーハンドリング
 
 ## まとめ
 
-Phantomのシステム設計は以下を優先しています：
-- **シンプルさ**: クリーンなアーキテクチャ、最小限の依存関係
-- **信頼性**: 明示的なエラーハンドリング、検証
-- **パフォーマンス**: 高速起動、効率的な操作
-- **保守性**: 明確なパターン、包括的なテスト
+Phantomのアーキテクチャは以下のために設計されています：
 
-この設計は、軽量で信頼性の高いGit worktree管理ツールであるというコア哲学を維持しながら、将来の成長をサポートします。
+1. **シンプルさ**: 理解と保守が簡単
+2. **パフォーマンス**: 最小限のオーバーヘッドで高速実行
+3. **信頼性**: 予測可能な動作とエラーハンドリング
+4. **拡張性**: 新機能の追加が簡単
+5. **テスト可能性**: 明確な境界と純粋関数
+
+関数型パターンを持つレイヤードアーキテクチャは、Gitワークフローの生産性を向上させる堅牢で保守可能なシステムを作成します。

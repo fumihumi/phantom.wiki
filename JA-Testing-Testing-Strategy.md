@@ -1,310 +1,356 @@
 # テスト戦略
 
-このドキュメントでは、Phantomの包括的なテストアプローチ、原則、実践について概説します。
+[English](./Testing-Testing-Strategy.md) | **日本語**
+
+このドキュメントでは、Phantomの包括的なテストアプローチと哲学について説明します。
 
 ## テスト哲学
 
-### 原則
+Phantomは以下のコアテスト原則に従います：
 
-1. **壊れる可能性のあるものはすべてテスト**: ビジネスロジックと統合ポイントに焦点を当てる
-2. **高速なフィードバック**: 頻繁な実行を促すためテストは高速に実行されるべき
-3. **分離**: テストは外部状態や他のテストに依存すべきでない
-4. **明確性**: テスト名は検証内容を明確に説明すべき
-5. **保守性**: テストは本番コードと同様に保守可能であるべき
+1. **実装ではなく振る舞いをテスト** - どのように動作するかではなく、何をするかに焦点を当てる
+2. **高速フィードバック** - 頻繁な実行を促すため、テストは素早く実行されるべき
+3. **分離** - テストは外部状態や他のテストに依存してはならない
+4. **明確性** - テストの失敗は何が壊れているかを明確に示すべき
+5. **信頼性** - テストはコードの正確性に対する信頼を与えるべき
 
-### テストピラミッド
+## テストスタック
 
-```mermaid
-graph TD
-    subgraph "テスト分布"
-        Unit[ユニットテスト - 70%]
-        Integration[統合テスト - 25%]
-        E2E[エンドツーエンドテスト - 5%]
-    end
-    
-    Unit --> Integration
-    Integration --> E2E
+### テストランナー
+
+ソース: [package.json#L15](https://github.com/aku11i/phantom/blob/main/package.json#L15)
+
+PhantomはNode.jsの組み込みテストランナーを使用します：
+
+```bash
+node --test
 ```
 
-## テストフレームワーク
-
-### Node.jsビルトインテストランナー
-
-PhantomはNode.jsのネイティブテストランナー（Node.js 22+で利用可能）を使用します：
-
-```typescript
-import { test, describe, it, mock } from "node:test";
-import assert from "node:assert/strict";
-```
-
-**利点**:
-- テスト依存関係ゼロ
-- ビルトインのモック機能
-- 並列テスト実行
+利点：
+- 依存関係ゼロ
+- 高速実行
 - ネイティブTypeScriptサポート
+- 組み込みモッキング機能
+- 並列テスト実行
 
-**ソース**: リポジトリ内のすべての`*.test.ts`ファイル
+### テストツール
+
+- **Node.jsテストランナー** - テスト実行とアサーション
+- **モックモジュールAPI** - ネイティブモジュールモッキング
+- **TypeScript** - 型安全なテストコード
+- **外部フレームワークなし** - シンプルさと速度
 
 ## テスト構成
 
 ### ファイル構造
 
-テストはソースファイルと一緒に配置されます：
+テストはソースファイルと同じ場所に配置されます：
+
 ```
 src/
 ├── core/
 │   ├── worktree/
 │   │   ├── create.ts
-│   │   ├── create.test.ts    # createのユニットテスト
-│   │   ├── validate.ts
-│   │   └── validate.test.ts  # validateのユニットテスト
-│   └── git/
-│       ├── executor.ts
-│       └── executor.test.ts  # executorのユニットテスト
+│   │   ├── create.test.ts      # ユニットテスト
+│   │   ├── delete.ts
+│   │   └── delete.test.ts
+│   ├── git/
+│   │   ├── executor.ts
+│   │   └── executor.test.ts
+│   └── process/
+│       ├── exec.ts
+│       └── exec.test.ts
 ```
 
-### テスト命名規約
+利点：
+- テストを見つけやすい
+- テストを促進
+- インポートを簡素化
+- 明確な関係性
 
-```typescript
-// 関数のテスト
-test("createWorktreeがブランチ付きの新しいworktreeを作成する", async () => {});
-test("createWorktreeがブランチ存在時にエラーを返す", async () => {});
+### テストファイルの命名
 
-// クラスのテスト
-describe("GitExecutor", () => {
-  test("execが成功時にstdoutを返す", async () => {});
-  test("execが非ゼロ終了時にエラーを返す", async () => {});
-});
-```
+- **パターン**: `<module>.test.ts`
+- **場所**: ソースと同じディレクトリ
+- **実行**: テストランナーによって自動的に発見
 
-## テストパターン
+## テストカテゴリー
 
-### 1. Result型のテスト
+### 1. ユニットテスト
 
-成功と失敗の両方のパスをテスト：
-
-```typescript
-test("worktree名を正常に検証する", () => {
-  const result = validateWorktreeName("feature-branch");
-  assert.ok(result.ok);
-  assert.equal(result.value, "feature-branch");
-});
-
-test("スラッシュを含むworktree名を拒否する", () => {
-  const result = validateWorktreeName("feature/branch");
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /無効な文字/i);
-});
-```
-
-### 2. モックパターン
-
-#### モジュールモック
-
-```typescript
-import { mock } from "node:test";
-
-// モジュール全体をモック
-mock.module("../git/executor", {
-  namedExports: {
-    gitExecutor: {
-      exec: async (args: string[]) => {
-        if (args[0] === "worktree" && args[1] === "add") {
-          return Result.ok("worktreeを準備中");
-        }
-        return Result.err(new Error("コマンドが失敗しました"));
-      }
-    }
-  }
-});
-```
-
-#### 関数モック
-
-```typescript
-test("git失敗を処理する", async (t) => {
-  const mockExec = t.mock.fn(() => 
-    Promise.resolve(Result.err(new Error("Gitエラー")))
-  );
-  
-  // このテストのために関数を置き換え
-  t.mock.method(gitExecutor, "exec", mockExec);
-  
-  const result = await createWorktree("test");
-  assert.ok(!result.ok);
-  assert.equal(mockExec.mock.calls.length, 1);
-});
-```
-
-### 3. 統合テストパターン
-
-最小限のモックで完全なワークフローをテスト：
-
-```typescript
-test("createハンドラーがコアロジックと統合する", async (t) => {
-  // 外部依存関係のみをモック（Git、ファイルシステム）
-  mock.module("../../core/git/executor", {
-    namedExports: { gitExecutor: mockGitExecutor }
-  });
-  
-  // ハンドラー層を通じてテスト
-  await createHandler.execute({
-    name: "feature-test",
-    options: {}
-  });
-  
-  // 完全なフローを検証
-  assert.equal(mockOutput.success.mock.calls.length, 1);
-});
-```
-
-### 4. エラーシナリオのテスト
-
-```typescript
-describe("エラーハンドリング", () => {
-  test("gitコマンドが見つからない場合を処理する", async () => {
-    const error = new Error("git: コマンドが見つかりません");
-    error.code = "ENOENT";
-    
-    mock.module("child_process", {
-      spawn: () => {
-        throw error;
-      }
-    });
-    
-    const result = await gitExecutor.exec(["status"]);
-    assert.ok(!result.ok);
-    assert.match(result.error.message, /git.*見つかりません/);
-  });
-});
-```
-
-## テストカテゴリ
-
-### ユニットテスト
-
-**目的**: 個々の関数とクラスを分離してテスト
+**目的**: 個々の関数とモジュールを分離してテスト
 
 **特徴**:
-- すべての依存関係をモック
-- 単一責任をテスト
-- 高速実行（テストあたり<10ms）
-- 純粋なロジックテスト
+- すべての外部依存関係をモック
+- 純粋関数を直接テスト
+- 高速実行（テストあたり< 10ms）
+- 高いコードカバレッジ
 
-**例**: [src/core/worktree/validate.test.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/validate.test.ts)
+**構造例**:
 
 ```typescript
-test("sanitizeBranchNameがスラッシュをダッシュに変換する", () => {
-  assert.equal(sanitizeBranchName("feature/new-api"), "feature-new-api");
-  assert.equal(sanitizeBranchName("fix/bug/123"), "fix-bug-123");
+import { describe, it, beforeEach, mock } from "node:test";
+import assert from "node:assert";
+
+describe("createWorktree", () => {
+  beforeEach(() => {
+    // モックをセットアップ
+  });
+
+  it("should create worktree with valid name", async () => {
+    // テスト実装
+  });
+
+  it("should fail with invalid name", async () => {
+    // エラーケースをテスト
+  });
 });
 ```
 
-### 統合テスト
+### 2. 統合テスト
 
-**目的**: モジュールの相互作用とワークフローをテスト
+**目的**: モジュール間の相互作用をテスト
 
 **特徴**:
-- 外部システムのみをモック（Git、ファイルシステム）
-- 複数のモジュールを一緒にテスト
+- 限定的なモッキング（外部システムのみ）
+- モジュール境界をテスト
 - データフローを検証
-- 中程度の実行時間（テストあたり<100ms）
+- 中程度の実行時間
 
-**例**: [src/cli/handlers/create.test.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/create.test.ts)
+**現在の状態**: 主にユニットテストで、一部統合的な側面あり
 
-```typescript
-test("createコマンドの完全なワークフロー", async () => {
-  // Git用のモックを設定
-  mockGitExecutor.exec.mockImplementation(async (args) => {
-    if (args[0] === "checkout" && args[1] === "-b") {
-      return Result.ok("新しいブランチに切り替えました");
-    }
-    // ... その他のgitコマンド
-  });
-  
-  // コマンドを実行
-  await createHandler.execute({ name: "test-branch" });
-  
-  // 統合を検証
-  assert.ok(mockOutput.success.called);
-  assert.equal(mockGitExecutor.exec.callCount, 2);
-});
-```
-
-### エンドツーエンドテスト（計画中）
+### 3. エンドツーエンドテスト
 
 **目的**: 完全なユーザーワークフローをテスト
 
 **特徴**:
-- モックなし
-- 一時ディレクトリでの実際のGit操作
+- モッキングなし
+- 実際のGit操作
 - 完全なコマンド実行
-- 遅い実行（テストあたり>1秒）
+- より遅い実行
+
+**現在の状態**: 未実装（将来の検討事項）
+
+## モッキング戦略
+
+### モジュールモッキング
+
+ソース: [create.test.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/create.test.ts)などの各種テストファイル
+
+PhantomはNode.jsのネイティブモジュールモッキングを使用します：
+
+```typescript
+import { mock } from "node:test";
+
+// ファイルシステムをモック
+mock.module("node:fs/promises", {
+  namedExports: {
+    mkdir: mock.fn(() => Promise.resolve()),
+    access: mock.fn(() => Promise.reject(new Error("Not found")))
+  }
+});
+
+// 子プロセスをモック
+mock.module("node:child_process", {
+  namedExports: {
+    spawn: mock.fn(() => mockProcess)
+  }
+});
+```
+
+### モックパターン
+
+#### 1. Gitコマンドモッキング
+
+```typescript
+const mockGitExecutor = {
+  execute: mock.fn((args: string[]) => {
+    if (args[0] === "worktree" && args[1] === "list") {
+      return Result.ok("worktree /path/to/main\nHEAD abc123");
+    }
+    return Result.error(new Error("Command failed"));
+  })
+};
+```
+
+#### 2. ファイルシステムモッキング
+
+```typescript
+const mockFs = {
+  access: mock.fn(async (path: string) => {
+    if (path === "/tmp/phantom/repo") {
+      throw new Error("ENOENT");
+    }
+  }),
+  mkdir: mock.fn(async () => {})
+};
+```
+
+#### 3. プロセスモッキング
+
+```typescript
+const mockProcess = {
+  stdout: { on: mock.fn() },
+  stderr: { on: mock.fn() },
+  on: mock.fn((event, callback) => {
+    if (event === "exit") {
+      callback(0);
+    }
+  })
+};
+```
+
+## テストパターン
+
+### 1. Result型テスト
+
+成功と失敗の両方のパスをテスト：
+
+```typescript
+it("should return ok result on success", async () => {
+  const result = await createWorktree("feature");
+  assert.strictEqual(result.ok, true);
+  if (result.ok) {
+    assert.strictEqual(result.value.name, "feature");
+  }
+});
+
+it("should return error result on failure", async () => {
+  const result = await createWorktree("../invalid");
+  assert.strictEqual(result.ok, false);
+  if (!result.ok) {
+    assert.match(result.error.message, /invalid/i);
+  }
+});
+```
+
+### 2. エラーシナリオテスト
+
+様々なエラー条件をテスト：
+
+```typescript
+describe("error handling", () => {
+  it("should handle git command failure", async () => {
+    mockGit.execute.mockReturnValue(
+      Result.error(new Error("Git failed"))
+    );
+    
+    const result = await operation();
+    assert.strictEqual(result.ok, false);
+  });
+
+  it("should handle file system errors", async () => {
+    mockFs.access.mockRejectedValue(new Error("Permission denied"));
+    
+    const result = await operation();
+    assert.strictEqual(result.ok, false);
+  });
+});
+```
+
+### 3. モック検証
+
+正しい外部呼び出しを検証：
+
+```typescript
+it("should call git with correct arguments", async () => {
+  await createWorktree("feature", "main");
+  
+  assert.strictEqual(mockGit.execute.mock.calls.length, 1);
+  assert.deepStrictEqual(
+    mockGit.execute.mock.calls[0].arguments[0],
+    ["worktree", "add", "--detach", "/tmp/phantom/repo/feature", "main"]
+  );
+});
+```
 
 ## テストデータ管理
 
-### フィクスチャ
+### テストフィクスチャ
 
-専用ファイルにテストデータを保存：
+一般的なテストデータパターン：
 
 ```typescript
-// test-fixtures/git-worktree-output.ts
-export const WORKTREE_LIST_OUTPUT = `
-worktree /path/to/repo
+const fixtures = {
+  validWorktree: {
+    name: "feature-test",
+    branch: "main",
+    path: "/tmp/phantom/repo/feature-test"
+  },
+  
+  gitWorktreeList: `worktree /path/to/main
 HEAD abc123
 branch refs/heads/main
 
-worktree /path/to/.git/phantom/worktrees/feature
+worktree /tmp/phantom/repo/feature
 HEAD def456
-branch refs/heads/feature
-`.trim();
+branch refs/heads/feature`,
+
+  invalidNames: [
+    "",
+    ".",
+    "..",
+    "../escape",
+    "with/slash",
+    "with space"
+  ]
+};
 ```
 
-### ビルダー
+### テストヘルパー
 
-ビルダーパターンでテストデータを作成：
+再利用可能なテストユーティリティ：
 
 ```typescript
-class WorktreeBuilder {
-  private worktree = {
-    name: "test",
-    path: "/test/path",
-    branch: "test",
-    current: false
+function createMockGitExecutor(responses: Record<string, Result<string>>) {
+  return {
+    execute: mock.fn((args: string[]) => {
+      const key = args.join(" ");
+      return responses[key] || Result.error(new Error("Not mocked"));
+    })
   };
-  
-  withName(name: string) {
-    this.worktree.name = name;
-    return this;
-  }
-  
-  build() {
-    return this.worktree;
-  }
+}
+
+function assertResultOk<T>(result: Result<T>): asserts result is { ok: true; value: T } {
+  assert.strictEqual(result.ok, true, "Expected ok result");
 }
 ```
 
-## モック戦略
+## カバレッジ戦略
 
-### モックすべきもの
+### カバレッジ目標
 
-1. **外部システム**:
-   - Gitコマンド
-   - ファイルシステム操作
-   - プロセス生成
-   - 環境変数
+- **目標**: 80%以上のコードカバレッジ
+- **焦点**: クリティカルパスとエラーハンドリング
+- **除外**: シンプルなゲッター/セッター、型定義
 
-2. **時間依存の操作**:
-   - タイムスタンプ
-   - タイムアウト
-   - 日付操作
+### カバレッジ測定
 
-### モックすべきでないもの
+```bash
+# カバレッジ付きでテストを実行
+node --test --experimental-test-coverage
 
-1. **ビジネスロジック**: 実際の実装をテスト
-2. **データ変換**: 実際の関数を使用
-3. **検証**: 実際の検証ロジックをテスト
-4. **Result型**: 実際のResult実装を使用
+# カバレッジレポートを生成
+node --test --experimental-test-coverage --test-reporter=lcov
+```
+
+### カバレッジの優先順位
+
+1. **高優先度**:
+   - コアビジネスロジック
+   - エラーハンドリングパス
+   - データ変換
+   - 検証ロジック
+
+2. **中優先度**:
+   - CLIハンドラー
+   - 出力フォーマット
+   - ヘルパーユーティリティ
+
+3. **低優先度**:
+   - シンプルなラッパー
+   - 型定義
+   - 定数
 
 ## テスト実行
 
@@ -314,121 +360,141 @@ class WorktreeBuilder {
 # すべてのテストを実行
 pnpm test
 
-# ウォッチモードでテストを実行
-pnpm test -- --watch
-
 # 特定のテストファイルを実行
-pnpm test src/core/worktree/create.test.ts
+node --test src/core/worktree/create.test.ts
 
-# カバレッジ付きで実行（設定されている場合）
-pnpm test -- --experimental-test-coverage
+# ウォッチモードで実行
+node --test --watch
+
+# カバレッジ付きで実行
+node --test --experimental-test-coverage
 ```
 
-### CIパイプライン
+### CI/CD統合
 
-テストは以下で自動的に実行されます：
+ソース: GitHub Actionsワークフロー
+
+テストは以下で実行されます：
 - すべてのプッシュ
-- プルリクエスト
-- 複数のNode.jsバージョン（22、24）
+- すべてのプルリクエスト
+- 複数のNode.jsバージョン（v22、v24）
+- 複数のオペレーティングシステム
 
-ソース: [.github/workflows/test.yml](https://github.com/aku11i/phantom/blob/main/.github/workflows/test.yml)
+## テスト品質ガイドライン
 
-## テスト品質メトリクス
+### 良いテストの特徴
 
-### カバレッジ目標
+1. **独立性** - 他のテストへの依存なし
+2. **再現性** - 毎回同じ結果
+3. **自己検証** - 明確な合格/不合格
+4. **タイムリー** - コードと一緒に書かれる
+5. **焦点** - 1つのことをテスト
 
-- **全体**: >80%
-- **コアロジック**: >90%
-- **クリティカルパス**: 100%
-- **エラーハンドリング**: 100%
-
-### テストの特性
-
-良いテストは以下であるべき：
-- **高速**: ユニットテストで<10ms
-- **分離**: 共有状態なし
-- **再現可能**: 毎回同じ結果
-- **自己チェック**: 明確なアサーション
-- **タイムリー**: コードと一緒に書かれる
-
-## 一般的なテストパターン
-
-### 非同期操作のテスト
+### テスト命名規則
 
 ```typescript
-test("非同期操作が完了する", async () => {
-  const result = await someAsyncOperation();
-  assert.ok(result.ok);
-});
+// 良い: 説明的な振る舞い
+it("should create worktree with custom branch name")
+it("should return error when name contains invalid characters")
+it("should cleanup resources on failure")
+
+// 悪い: 実装に焦点を当てている
+it("should call git command")
+it("should set property")
+it("should work")
 ```
 
-### エラーメッセージのテスト
+### アサーションのベストプラクティス
 
 ```typescript
-test("役立つエラーメッセージを提供する", () => {
-  const result = validateWorktreeName("");
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /空にできません/i);
-});
-```
+// 良い: 特定のアサーション
+assert.strictEqual(result.ok, true);
+assert.strictEqual(worktree.name, "feature");
+assert.match(error.message, /already exists/);
 
-### 副作用のテスト
-
-```typescript
-test("環境変数を設定する", async (t) => {
-  const mockSpawn = t.mock.fn();
-  t.mock.method(childProcess, "spawn", mockSpawn);
-  
-  await spawnShell("test");
-  
-  const [, , options] = mockSpawn.mock.calls[0].arguments;
-  assert.equal(options.env.PHANTOM, "1");
-  assert.equal(options.env.PHANTOM_NAME, "test");
-});
+// 悪い: 汎用的なアサーション
+assert(result.ok);
+assert(worktree);
+assert(error);
 ```
 
 ## テストのデバッグ
 
-### テクニック
+### テストの分離
 
-1. **コンソールロギング**: 一時的なデバッグ
-   ```typescript
-   console.log("結果:", result);
-   ```
+```typescript
+// クリーンな状態のためにbeforeEachを使用
+beforeEach(() => {
+  mock.module("node:fs/promises", {
+    namedExports: createMockFs()
+  });
+});
 
-2. **デバッガー**: Node.jsデバッグ
-   ```bash
-   node --inspect-brk --test src/core/worktree/create.test.ts
-   ```
+// テスト後のクリーンアップ
+afterEach(() => {
+  mock.reset();
+});
+```
 
-3. **詳細出力**: すべてのテスト出力を表示
-   ```bash
-   pnpm test -- --test-reporter=spec
-   ```
+### デバッグ出力
 
-## ベストプラクティス
+```typescript
+// 一時的なデバッグロギング
+it("should handle complex scenario", async () => {
+  const result = await operation();
+  
+  // デバッグ出力
+  console.log("Result:", JSON.stringify(result, null, 2));
+  console.log("Mock calls:", mockGit.execute.mock.calls);
+  
+  assert.strictEqual(result.ok, true);
+});
+```
 
-1. **実装ではなく振る舞いをテスト**: どのようにではなく、何をに焦点を当てる
-2. **説明的な名前を使用**: テスト名はドキュメント
-3. **テストごとに1つのアサーション**: テストを焦点を絞った状態に保つ
-4. **DRY原則**: 共通のセットアップを抽出
-5. **エッジケースをテスト**: 空の入力、エラー、境界
-6. **テストを保守**: コードと一緒にテストをリファクタリング
+## 将来のテスト拡張
 
-## 将来の改善
+### 1. プロパティベーステスト
 
-1. **プロパティベーステスト**: テストケースの生成
-2. **ミューテーションテスト**: テストの有効性を検証
-3. **パフォーマンステスト**: クリティカルパスのベンチマーク
-4. **ビジュアルテスト**: CLI出力フォーマット用
-5. **契約テスト**: Git統合用
+ランダムな有効/無効な入力を生成：
+
+```typescript
+it("should handle any valid worktree name", () => {
+  for (const name of generateValidNames()) {
+    const result = validateWorktreeName(name);
+    assert.strictEqual(result.ok, true);
+  }
+});
+```
+
+### 2. ミューテーションテスト
+
+コードを変更してテスト品質を検証：
+- 演算子の変更
+- 定数の修正
+- 文の削除
+
+### 3. パフォーマンステスト
+
+クリティカルパスのベンチマークを追加：
+
+```typescript
+it("should complete within performance budget", async () => {
+  const start = performance.now();
+  await operation();
+  const duration = performance.now() - start;
+  
+  assert(duration < 100, `Operation took ${duration}ms`);
+});
+```
 
 ## まとめ
 
 Phantomのテスト戦略は以下を保証します：
-- **信頼性**: 包括的なテストカバレッジ
-- **保守性**: 明確で整理されたテスト
-- **開発速度**: 高速なフィードバックループ
-- **自信**: テストが早期にリグレッションをキャッチ
 
-Node.jsのビルトインテストランナー、Result型、戦略的なモックの組み合わせにより、コード品質を維持しながら迅速な開発をサポートする堅牢なテスト環境が作成されます。
+1. **信頼性** - 包括的なテストカバレッジ
+2. **保守性** - 明確で焦点を絞ったテスト
+3. **速度** - 高速なテスト実行
+4. **信頼性** - 徹底的なエラーテスト
+5. **シンプルさ** - ネイティブツール、複雑さなし
+
+ネイティブNode.jsツーリングを使用した分離されたユニットテストに焦点を当てることで、堅牢で高速、保守可能なテストスイートが作成されます。

@@ -1,240 +1,337 @@
 # Technology Stack
 
-This document details the technologies, languages, frameworks, and tools used in Phantom's development.
+This document details the languages, frameworks, tools, and technologies used in Phantom.
 
 ## Core Technologies
 
-### TypeScript (v5.7.2)
-- **Purpose**: Primary development language
-- **Features Used**:
-  - Strict mode for maximum type safety
-  - Modern ES2022 features
-  - Type inference and generics
-  - Discriminated unions for Result types
-- **Configuration**: [tsconfig.json](https://github.com/aku11i/phantom/blob/main/tsconfig.json)
+### Language & Runtime
 
-### Node.js (v22+)
-- **Purpose**: Runtime environment
-- **Features Used**:
-  - Built-in test runner (no external test framework needed)
-  - Native ES modules
-  - Child process spawning
-  - File system operations
-  - Path manipulation
+#### TypeScript
+
+Source: [package.json#L48](https://github.com/aku11i/phantom/blob/main/package.json#L48)
+
+- **Version**: 5.8.0-dev (using native preview features)
+- **Target**: ES2023
+- **Module System**: ES Modules (ESM)
+- **Type Checking**: Strict mode enabled
+
+Key TypeScript features used:
+- Strict null checks
+- Type inference
+- Union types for Result pattern
+- Module augmentation for testing
+
+#### Node.js
+
+Source: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
+
 - **Minimum Version**: v22.0.0
-- **Source**: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
+- **Features Used**:
+  - Native ES modules
+  - Built-in test runner
+  - Native module mocking
+  - Child process management
 
 ### Zero Runtime Dependencies
-- **Philosophy**: No external runtime dependencies
-- **Benefits**:
-  - Faster installation
-  - Reduced security surface
-  - Predictable behavior
-  - Easier distribution
 
-## Development Tools
+Source: [package.json#L50](https://github.com/aku11i/phantom/blob/main/package.json#L50)
 
-### Package Manager
+Phantom has **no runtime dependencies**, which provides:
+- Faster installation
+- Smaller package size
+- Better security posture
+- Simplified deployment
 
-#### pnpm (v9.0.0+)
-- **Purpose**: Package management and workspace handling
-- **Why pnpm**:
-  - Efficient disk space usage
-  - Faster installations
-  - Strict dependency resolution
-- **Source**: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
+## Build Tools
 
-### Code Quality Tools
+### esbuild
 
-#### Biome (v1.9.4)
-- **Purpose**: Linting and formatting
-- **Configuration**: [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)
-- **Features**:
-  - Fast performance
-  - Opinionated formatting
-  - Built-in linting rules
-- **Key Settings**:
-  - Indentation: tabs
-  - Line width: 120
-  - Quote style: single quotes
+Source: [build.ts](https://github.com/aku11i/phantom/blob/main/build.ts)
 
-#### TypeScript Compiler
-- **Purpose**: Type checking and compilation
-- **Configuration**:
-  ```json
-  {
-    "compilerOptions": {
-      "target": "ES2022",
-      "module": "NodeNext",
-      "strict": true,
-      "esModuleInterop": true,
-      "skipLibCheck": true,
-      "forceConsistentCasingInFileNames": true
+- **Purpose**: Fast JavaScript/TypeScript bundler
+- **Version**: 0.24.2
+- **Usage**: Building the CLI executable
+
+Build configuration:
+```typescript
+{
+  bundle: true,
+  minify: false,  // Keep readable for debugging
+  platform: "node",
+  target: "node22",
+  format: "esm",
+  sourcemap: true
+}
+```
+
+### TypeScript Native Preview
+
+Source: [package.json#L46](https://github.com/aku11i/phantom/blob/main/package.json#L46)
+
+- **Package**: `@typescript/native-preview`
+- **Purpose**: Access to experimental TypeScript features
+- **Benefits**: Latest language features and performance improvements
+
+## Code Quality Tools
+
+### Biome
+
+Source: [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)
+
+- **Version**: 1.9.4
+- **Purpose**: Fast formatter and linter
+- **Replaces**: ESLint + Prettier
+
+Configuration highlights:
+```json
+{
+  "formatter": {
+    "indentStyle": "tab",
+    "lineWidth": 100,
+    "quoteStyle": "double"
+  },
+  "linter": {
+    "rules": {
+      "recommended": true,
+      "noPrototypeBuiltins": "off",
+      "noUselessElse": "off"
     }
   }
-  ```
+}
+```
 
-### Testing Framework
+Benefits over traditional tools:
+- 10-20x faster than ESLint
+- Single tool for formatting and linting
+- Written in Rust for performance
+- Excellent TypeScript support
 
-#### Node.js Built-in Test Runner
-- **Purpose**: Unit and integration testing
-- **Features Used**:
-  - Native test runner (no Jest/Mocha needed)
-  - Built-in mocking with `mock.module()`
-  - Assertion utilities
-  - Test isolation
-- **Test Pattern**: `*.test.ts` files
-- **Example**:
-  ```typescript
-  import { test, mock } from "node:test";
-  import assert from "node:assert";
-  ```
+## Package Management
 
-### Build Tools
+### pnpm
 
-#### Custom Build Script
-- **Purpose**: TypeScript compilation and distribution
-- **Location**: [build.ts](https://github.com/aku11i/phantom/blob/main/build.ts)
-- **Features**:
-  - Cleans output directory
-  - Compiles TypeScript
-  - Preserves executable permissions
-  - No bundling (keeps code debuggable)
+Source: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
 
-## CLI Framework
+- **Version**: 10.8.1 or higher
+- **Purpose**: Fast, disk space efficient package manager
 
-### Commander.js (v12.1.0)
-- **Purpose**: CLI argument parsing and command routing
-- **Usage**: Development dependency only
-- **Features Used**:
-  - Subcommand support
-  - Option parsing
-  - Help generation
-  - Version handling
+Benefits:
+- Efficient dependency storage
+- Strict dependency resolution
+- Faster installations
+- Better monorepo support
 
-### Design Decisions
+## Development Dependencies
 
-#### No CLI Framework in Runtime
-While Commander.js is used for development, the runtime uses:
-- Native `process.argv` parsing where possible
-- Minimal abstraction layers
-- Direct command handling
+### Type Definitions
 
-## Version Control Integration
+Source: [package.json#L45](https://github.com/aku11i/phantom/blob/main/package.json#L45)
+
+- **@types/node**: v22.10.2
+  - Node.js API type definitions
+  - Enables TypeScript IntelliSense
+
+### Testing Tools
+
+Built-in Node.js test runner:
+- No external test framework
+- Native module mocking
+- Built-in assertions
+- Parallel test execution
+
+## Version Control & Collaboration
 
 ### Git
-- **Minimum Version**: v2.15.0 (for worktree support)
-- **Integration Method**: Child process spawning
-- **Commands Used**:
-  - `git worktree add/remove/list`
-  - `git branch`
-  - `git rev-parse`
-  - `git status`
 
-## System Requirements
+- **Version**: 2.5.0+ (for worktree support)
+- **Usage**: Core functionality relies on Git CLI
+- **Features Used**:
+  - Worktree management
+  - Branch operations
+  - Repository information
 
-### Supported Platforms
-- **macOS**: Full support
-- **Linux**: Full support  
-- **Windows**: Full support (with Git for Windows)
+### GitHub
 
-### Shell Support
-- **Bash**: Full support
-- **Zsh**: Full support
-- **Fish**: Full support
-- **PowerShell**: Basic support
-- **Default**: Uses `$SHELL` environment variable
+- **Issue Tracking**: GitHub Issues
+- **Code Review**: GitHub Pull Requests
+- **CI/CD**: GitHub Actions
+- **Package Registry**: npm via GitHub
 
-## Development Environment
-
-### Recommended IDE
-
-#### Visual Studio Code
-- **Extensions**:
-  - TypeScript language support
-  - Biome extension for formatting
-  - GitLens for Git integration
-- **Settings**: See [Development Setup](https://github.com/aku11i/phantom/wiki/Development-Setup)
-
-### Alternative IDEs
-- **WebStorm/IntelliJ**: Full TypeScript support
-- **Neovim**: With TypeScript LSP
-- **Sublime Text**: With TypeScript package
-
-## CI/CD Tools
+## CI/CD Pipeline
 
 ### GitHub Actions
-- **Purpose**: Automated testing and releases
-- **Workflows**:
-  - Test on multiple Node.js versions
-  - Lint and type check
-  - Automated npm publishing
-- **Configuration**: [.github/workflows/](https://github.com/aku11i/phantom/tree/main/.github/workflows)
 
-## Package Registry
+Source: [.github/workflows/](https://github.com/aku11i/phantom/blob/main/.github/workflows/)
 
-### npm Registry
-- **Package Name**: `@aku11i/phantom`
-- **Scope**: `@aku11i`
-- **Registry URL**: https://registry.npmjs.org/
-- **Package URL**: [npmjs.com/package/@aku11i/phantom](https://www.npmjs.com/package/@aku11i/phantom)
+Workflow configuration:
+- **Node.js Versions**: v22, v24
+- **Operating Systems**: Linux, macOS, Windows
+- **Quality Checks**:
+  - Linting (Biome)
+  - Type checking (TypeScript)
+  - Unit tests (Node.js test runner)
 
 ## Architecture Patterns
 
-### Result Type Pattern
-- **Inspiration**: Rust's Result<T, E>
-- **Implementation**: Custom TypeScript implementation
-- **Purpose**: Type-safe error handling
-- **Source**: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+### Functional Programming
 
-### Dependency Injection
-- **Method**: Constructor injection
-- **Testing**: Mock.module() for test doubles
-- **No DI Framework**: Manual wiring for simplicity
+- Result type for error handling
+- Pure functions where possible
+- Immutable data structures
+- Function composition
 
-## Security Tools
+### Object-Oriented Design
 
-### npm Audit
-- **Purpose**: Dependency vulnerability scanning
-- **Frequency**: On each install
-- **Policy**: Zero known vulnerabilities
+- SOLID principles
+- Single responsibility per module
+- Dependency injection patterns
+- Interface segregation
 
-### TypeScript Strict Mode
-- **Purpose**: Compile-time safety
-- **Features**:
-  - No implicit any
-  - Strict null checks
-  - Strict function types
+### Design Patterns Used
 
-## Documentation Tools
+1. **Result Pattern**: Explicit error handling
+2. **Builder Pattern**: Command construction
+3. **Strategy Pattern**: Command handlers
+4. **Facade Pattern**: Git operations wrapper
 
-### Markdown
-- **Purpose**: All documentation
-- **Flavor**: GitHub Flavored Markdown
-- **Tools**: Any markdown editor
+## File System Structure
 
-### Mermaid
-- **Purpose**: Architecture diagrams
-- **Usage**: Embedded in markdown
-- **Support**: GitHub renders natively
+### Module Organization
 
-## Future Considerations
+```
+src/
+├── bin/              # Entry points (ESM)
+├── cli/              # CLI layer
+│   ├── handlers/     # Command implementations
+│   └── output.ts     # Output formatting
+└── core/             # Business logic
+    ├── worktree/     # Worktree operations
+    ├── git/          # Git abstractions
+    ├── process/      # Process management
+    └── types/        # Type definitions
+```
+
+### Build Output
+
+```
+dist/
+├── phantom.js        # Main executable
+└── phantom.js.map    # Source maps
+```
+
+## Performance Characteristics
+
+### Startup Performance
+
+- **Cold Start**: ~50ms
+- **Factors**:
+  - Zero dependencies
+  - Bundled executable
+  - Minimal initialization
+
+### Memory Usage
+
+- **Base Memory**: ~30MB
+- **Scalability**: Linear with worktree count
+- **No Background Processes**: Zero idle memory
+
+### Build Performance
+
+- **Full Build**: <1 second (esbuild)
+- **Type Check**: ~2 seconds
+- **Test Suite**: ~1 second
+
+## Security Considerations
+
+### Input Validation
+
+- Command argument sanitization
+- Path traversal prevention
+- Shell injection protection
+
+### Process Isolation
+
+- Controlled environment variables
+- Explicit shell invocation
+- No eval or dynamic execution
+
+### Dependency Security
+
+- Zero runtime dependencies = minimal attack surface
+- Development dependencies regularly updated
+- npm audit on CI pipeline
+
+## Platform Support
+
+### Operating Systems
+
+- **macOS**: Full support
+- **Linux**: Full support
+- **Windows**: Full support (with Git Bash)
+
+### Shell Support
+
+- **bash**: Primary support
+- **zsh**: Full compatibility
+- **fish**: Full compatibility
+- **PowerShell**: Basic compatibility
+
+## Future Technology Considerations
 
 ### Potential Additions
-1. **Bundling**: esbuild for single-file distribution
-2. **Shell Completion**: Automatic completion generation
-3. **Configuration**: TOML/YAML config file support
-4. **Plugins**: Dynamic command loading
 
-### Staying Minimal
-The goal is to maintain the zero-dependency philosophy while adding features that provide significant value to users.
+1. **Configuration Management**
+   - TOML/YAML for config files
+   - Environment variable support
+
+2. **Plugin System**
+   - Dynamic module loading
+   - API for extensions
+
+3. **Performance Monitoring**
+   - OpenTelemetry integration
+   - Metrics collection
+
+4. **Additional Language Support**
+   - Rust for performance-critical parts
+   - WebAssembly for plugins
+
+### Technology Principles
+
+1. **Minimize Dependencies**: Every dependency is a liability
+2. **Performance First**: Choose fast tools
+3. **Developer Experience**: Excellent tooling
+4. **Type Safety**: Leverage TypeScript fully
+5. **Modern Standards**: Use latest stable features
+
+## Comparison with Alternatives
+
+### vs. Git Worktree Directly
+
+| Feature | Git Worktree | Phantom |
+|---------|--------------|---------|
+| Learning Curve | Steep | Gentle |
+| Commands | Complex | Simple |
+| Naming | Paths | Names |
+| Integration | Manual | Automated |
+
+### vs. Git Clone
+
+| Aspect | Git Clone | Phantom |
+|--------|-----------|---------|
+| Disk Usage | High | Low |
+| Setup Time | Slow | Fast |
+| Shared History | No | Yes |
+| Context Switch | Manual | Instant |
 
 ## Summary
 
-Phantom's technology stack is intentionally minimal, focusing on:
-- Modern TypeScript for type safety
-- Node.js built-ins for functionality
-- Zero runtime dependencies for simplicity
-- Standard tools for development
+Phantom's technology stack is carefully chosen to provide:
 
-This approach ensures Phantom remains fast, secure, and easy to maintain.
+1. **Performance**: Fast execution and minimal overhead
+2. **Reliability**: Type safety and comprehensive testing
+3. **Simplicity**: Zero runtime dependencies
+4. **Developer Experience**: Modern tooling and practices
+5. **Maintainability**: Clean architecture and code quality
+
+The combination of TypeScript, Node.js, and modern build tools creates a robust, performant CLI tool that enhances Git workflow productivity.

@@ -1,378 +1,478 @@
 # モジュール構造
 
-このドキュメントでは、Phantomのコード構成と各モジュールの責任について詳しく説明します。
+[English](./Architecture-Module-Structure.md) | **日本語**
+
+このドキュメントでは、Phantomのコード編成、モジュール依存関係、アーキテクチャ境界について詳しく説明します。
 
 ## ディレクトリ構造の概要
 
+ソース: [CLAUDE.md#L17-L42](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L17-L42)
+
 ```
 phantom/
-├── src/
-│   ├── bin/              # 実行可能なエントリーポイント
-│   ├── cli/              # CLI層（ユーザーインタラクション）
-│   └── core/             # ビジネスロジック層
-├── build.ts              # ビルドスクリプト
-├── package.json          # パッケージ設定
-├── tsconfig.json         # TypeScript設定
-└── biome.json           # コードフォーマット/リンティング
+├── src/                    # ソースコードルート
+│   ├── bin/               # エントリーポイント
+│   │   └── phantom.ts     # メインCLI実行可能ファイル
+│   ├── cli/               # CLI固有のレイヤー
+│   │   ├── handlers/      # コマンド実装
+│   │   ├── output.ts      # コンソールフォーマット
+│   │   └── errors.ts      # エラーハンドリング
+│   └── core/              # ビジネスロジックレイヤー
+│       ├── worktree/      # Worktree操作
+│       ├── git/           # Git抽象化
+│       ├── process/       # プロセス実行
+│       ├── paths.ts       # パス管理
+│       ├── version.ts     # バージョン情報
+│       └── types/         # 型定義
+├── dist/                  # ビルド出力
+├── docs/                  # ドキュメント
+└── wiki/                  # GitHub Wikiコンテンツ
 ```
 
 ## モジュール依存関係グラフ
 
 ```mermaid
-graph TD
-    bin[bin/phantom.ts] --> cli[cli/handlers]
-    cli --> output[cli/output.ts]
-    cli --> errors[cli/errors.ts]
-    cli --> core_worktree[core/worktree]
-    cli --> core_process[core/process]
-    core_worktree --> core_git[core/git]
-    core_worktree --> core_paths[core/paths.ts]
-    core_worktree --> core_validate[core/worktree/validate.ts]
-    core_process --> core_paths
-    core_git --> git_libs[core/git/libs]
-    all[すべてのモジュール] --> types[core/types]
+graph TB
+    subgraph "エントリーレイヤー"
+        bin[bin/phantom.ts]
+    end
+    
+    subgraph "CLIレイヤー"
+        handlers[cli/handlers/*]
+        output[cli/output.ts]
+        errors[cli/errors.ts]
+    end
+    
+    subgraph "コアレイヤー - ドメイン"
+        worktree[core/worktree/*]
+        version[core/version.ts]
+        paths[core/paths.ts]
+    end
+    
+    subgraph "コアレイヤー - インフラストラクチャ"
+        git[core/git/*]
+        process[core/process/*]
+        types[core/types/*]
+    end
+    
+    bin --> handlers
+    handlers --> output
+    handlers --> errors
+    handlers --> worktree
+    handlers --> process
+    handlers --> version
+    
+    worktree --> git
+    worktree --> paths
+    worktree --> types
+    
+    process --> types
+    git --> types
+    paths --> types
+    
+    classDef entry fill:#f9f,stroke:#333,stroke-width:2px
+    classDef cli fill:#9ff,stroke:#333,stroke-width:2px
+    classDef domain fill:#ff9,stroke:#333,stroke-width:2px
+    classDef infra fill:#9f9,stroke:#333,stroke-width:2px
+    
+    class bin entry
+    class handlers,output,errors cli
+    class worktree,version,paths domain
+    class git,process,types infra
 ```
 
-## 詳細なモジュールドキュメント
+## レイヤーアーキテクチャ
 
-### エントリーポイント (`src/bin/`)
+### 1. エントリーレイヤー（`src/bin/`）
 
-#### `phantom.ts`
-- **目的**: メインCLIエントリーポイント
-- **責任**:
-  - コマンドライン引数の解析
-  - 適切なコマンドハンドラーへのルーティング
-  - トップレベルエラーの処理
-  - バージョン情報の表示
-- **依存関係**: Commander.js、CLIハンドラー
-- **ソース**: [src/bin/phantom.ts](https://github.com/aku11i/phantom/blob/main/src/bin/phantom.ts)
+**目的**: アプリケーションエントリーポイント
 
-### CLI層 (`src/cli/`)
+**ファイル**:
+- `phantom.ts` - メインCLIエントリーポイント
 
-#### `output.ts`
-- **目的**: 集中化されたコンソール出力フォーマット
-- **エクスポート**:
-  ```typescript
-  export const output = {
-    success(message: string): void
-    error(message: string): void
-    info(message: string): void
-    list(items: Array<{ name: string; path: string; current?: boolean }>): void
-  }
-  ```
-- **機能**:
-  - 一貫したフォーマット
-  - カラーサポート（利用可能な場合）
-  - マーカー付きリストフォーマット
-- **ソース**: [src/cli/output.ts](https://github.com/aku11i/phantom/blob/main/src/cli/output.ts)
+**責任**:
+- アプリケーションのブートストラップ
+- コマンドライン引数の解析
+- 適切なハンドラーへのルーティング
+- キャッチされていないエラーの処理
 
-#### `errors.ts`
-- **目的**: CLIエラーハンドリングと終了コード
-- **エクスポート**:
-  ```typescript
-  export function handleError(error: unknown): never
-  export const ExitCodes = {
-    SUCCESS: 0,
-    GENERAL_ERROR: 1,
-    INVALID_ARGUMENTS: 2,
-    GIT_ERROR: 3,
-    FILE_SYSTEM_ERROR: 4,
-    VALIDATION_ERROR: 5
-  }
-  ```
-- **ソース**: [src/cli/errors.ts](https://github.com/aku11i/phantom/blob/main/src/cli/errors.ts)
+**依存関係**:
+- CLIレイヤーからのみインポート
+- 直接のコアインポートなし
 
-### コマンドハンドラー (`src/cli/handlers/`)
+### 2. CLIレイヤー（`src/cli/`）
 
-各ハンドラーは一貫したパターンに従います：
-1. 引数の解析と検証
-2. コアビジネスロジックの呼び出し
-3. ユーザー向けの出力フォーマット
-4. 適切なエラーハンドリング
+**目的**: ユーザーインターフェースとインタラクション
 
-#### `create.ts`
-- **コマンド**: `phantom create <name> [options]`
-- **目的**: 新しいworktreeとブランチを作成
-- **オプション**:
-  - `--shell`: 作成後にシェルを開く
-  - `--exec <cmd>`: 作成後にコマンドを実行
-- **コア依存関係**: `core/worktree/create.ts`
-- **ソース**: [src/cli/handlers/create.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/create.ts)
+#### コマンドハンドラー（`src/cli/handlers/`）
 
-#### `attach.ts`
-- **コマンド**: `phantom attach <branch> [options]`
-- **目的**: 既存のブランチにworktreeとしてアタッチ
-- **オプション**: createと同じ
-- **コア依存関係**: `core/worktree/attach.ts`
-- **ソース**: [src/cli/handlers/attach.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/attach.ts)
+ソース: [src/cli/handlers/](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/)
 
-#### `list.ts`
-- **コマンド**: `phantom list`
-- **目的**: すべてのアクティブなworktreeを一覧表示
-- **出力形式**: 名前 → パス（現在のマーカー付き）
-- **コア依存関係**: `core/worktree/list.ts`
-- **ソース**: [src/cli/handlers/list.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/list.ts)
+**ファイル**:
+- `create.ts` - phantom作成コマンド
+- `delete.ts` - phantom削除コマンド
+- `list.ts` - phantomリスト表示コマンド
+- `exec.ts` - phantom内でコマンド実行
+- `shell.ts` - インタラクティブシェルコマンド
+- `where.ts` - phantomパス取得コマンド
+- `version.ts` - バージョン表示コマンド
+- `attach.ts` - 既存worktreeをアタッチ
 
-#### `where.ts`
-- **コマンド**: `phantom where <name>`
-- **目的**: worktreeへの絶対パスを取得
-- **使用例**: シェル統合、スクリプティング
-- **コア依存関係**: `core/worktree/where.ts`
-- **ソース**: [src/cli/handlers/where.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/where.ts)
+**責任**:
+- コア操作のオーケストレート
+- ユーザー入力の検証処理
+- 出力メッセージのフォーマット
+- 終了コードの管理
 
-#### `delete.ts`
-- **コマンド**: `phantom delete <name> [options]`
-- **目的**: worktreeと（オプションで）ブランチを削除
-- **オプション**:
-  - `--force`: コミットされていない変更があっても強制削除
-- **コア依存関係**: `core/worktree/delete.ts`
-- **ソース**: [src/cli/handlers/delete.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/delete.ts)
+#### 出力モジュール（`src/cli/output.ts`）
 
-#### `exec.ts`
-- **コマンド**: `phantom exec <name> <command> [args...]`
-- **目的**: worktreeコンテキストでコマンドを実行
-- **機能**: stdio継承、作業ディレクトリ設定
-- **コア依存関係**: `core/process/exec.ts`
-- **ソース**: [src/cli/handlers/exec.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/exec.ts)
+ソース: [src/cli/output.ts](https://github.com/aku11i/phantom/blob/main/src/cli/output.ts)
 
-#### `shell.ts`
-- **コマンド**: `phantom shell <name>`
-- **目的**: worktreeでインタラクティブシェルを開く
-- **機能**: 環境変数の設定
-- **コア依存関係**: `core/process/shell.ts`
-- **ソース**: [src/cli/handlers/shell.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/shell.ts)
+**責任**:
+- コンソール出力フォーマット
+- テーブルレンダリング
+- カラー管理
+- 進行状況インジケーター
 
-#### `version.ts`
-- **コマンド**: `phantom version`
-- **目的**: バージョン情報を表示
-- **コア依存関係**: `core/version.ts`
-- **ソース**: [src/cli/handlers/version.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/version.ts)
+**主要関数**:
+- `formatTable()` - データをテーブルとしてレンダリング
+- `formatError()` - エラーメッセージのフォーマット
+- `formatSuccess()` - 成功メッセージのフォーマット
 
-### コアビジネスロジック (`src/core/`)
+#### エラーハンドラー（`src/cli/errors.ts`）
 
-#### パス管理 (`paths.ts`)
-- **目的**: 集中化されたパス解決
-- **エクスポート**:
-  ```typescript
-  export const paths = {
-    gitRoot(): Result<string>
-    phantomDir(): Result<string>
-    worktreeDir(name: string): Result<string>
-    worktreePath(name: string): Result<string>
-  }
-  ```
-- **機能**:
-  - 安全なパス構築
-  - プラットフォーム独立性
-  - 検証を含む
-- **ソース**: [src/core/paths.ts](https://github.com/aku11i/phantom/blob/main/src/core/paths.ts)
+ソース: [src/cli/errors.ts](https://github.com/aku11i/phantom/blob/main/src/cli/errors.ts)
 
-#### バージョン情報 (`version.ts`)
-- **目的**: パッケージバージョンへのアクセス
-- **実装**: package.jsonから読み取り
-- **ソース**: [src/core/version.ts](https://github.com/aku11i/phantom/blob/main/src/core/version.ts)
+**責任**:
+- エラーを終了コードにマップ
+- エラーメッセージのフォーマット
+- 予期しないエラーの処理
 
-### Worktree操作 (`src/core/worktree/`)
+### 3. コアレイヤー（`src/core/`）
 
-#### `create.ts`
-- **目的**: ブランチ付きの新しいworktreeを作成
-- **関数**: `createWorktree(name: string): Promise<Result<string>>`
-- **プロセス**:
-  1. 名前の検証
-  2. ブランチの作成
-  3. worktreeの追加
-  4. パスを返す
-- **ソース**: [src/core/worktree/create.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/create.ts)
+**目的**: ビジネスロジックとドメイン操作
 
-#### `attach.ts`
-- **目的**: 既存のブランチにアタッチ
-- **関数**: `attachWorktree(branch: string): Promise<Result<string>>`
-- **プロセス**:
-  1. ブランチの存在確認
-  2. 安全な名前の生成
-  3. worktreeの追加
-  4. パスを返す
-- **ソース**: [src/core/worktree/attach.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/attach.ts)
+#### Worktreeモジュール（`src/core/worktree/`）
 
-#### `list.ts`
-- **目的**: すべてのworktreeを一覧表示
-- **関数**: `listWorktrees(): Promise<Result<Worktree[]>>`
-- **データ構造**:
-  ```typescript
-  interface Worktree {
-    name: string
-    path: string
-    branch: string
-    current: boolean
-  }
-  ```
-- **ソース**: [src/core/worktree/list.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/list.ts)
+ソース: [src/core/worktree/](https://github.com/aku11i/phantom/blob/main/src/core/worktree/)
 
-#### `where.ts`
-- **目的**: worktreeパスを取得
-- **関数**: `whereWorktree(name: string): Promise<Result<string>>`
-- **ソース**: [src/core/worktree/where.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/where.ts)
+**ファイル**:
+- `create.ts` - Worktree作成ロジック
+- `delete.ts` - Worktree削除ロジック
+- `list.ts` - Worktreeリスト表示ロジック
+- `where.ts` - Worktree位置特定ロジック
+- `attach.ts` - 既存worktreeをアタッチ
+- `validate.ts` - 名前検証
+- `errors.ts` - ドメイン固有のエラー
 
-#### `delete.ts`
-- **目的**: worktreeを削除
-- **関数**: `deleteWorktree(name: string, force?: boolean): Promise<Result<void>>`
-- **機能**: コミットされていない変更のための強制フラグ
-- **ソース**: [src/core/worktree/delete.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/delete.ts)
+**コア型**:
+```typescript
+interface WorktreeInfo {
+  name: string;
+  path: string;
+  branch: string;
+  isMain: boolean;
+}
+```
 
-#### `validate.ts`
-- **目的**: 共有検証ロジック
-- **エクスポート**:
-  ```typescript
-  export function validateWorktreeName(name: string): Result<string>
-  export function sanitizeBranchName(branch: string): string
-  ```
-- **ルール**:
-  - 空の名前は禁止
-  - パスセパレータなし
-  - 先頭のドットなし
-- **ソース**: [src/core/worktree/validate.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/validate.ts)
+**依存関係**:
+- 操作にGitモジュールを使用
+- 場所にPathsモジュールを使用
+- Result型を返す
 
-### プロセス管理 (`src/core/process/`)
+#### Gitモジュール（`src/core/git/`）
 
-#### `spawn.ts`
-- **目的**: 共有プロセス生成ロジック
-- **関数**: `spawnProcess(command: string, args: string[], options: SpawnOptions): Promise<Result<void>>`
-- **機能**:
-  - エラーハンドリング
-  - シグナル伝播
-  - 終了コード処理
-- **ソース**: [src/core/process/spawn.ts](https://github.com/aku11i/phantom/blob/main/src/core/process/spawn.ts)
+ソース: [src/core/git/](https://github.com/aku11i/phantom/blob/main/src/core/git/)
 
-#### `exec.ts`
-- **目的**: worktreeでコマンドを実行
-- **関数**: `execInWorktree(name: string, command: string, args: string[]): Promise<Result<void>>`
-- **機能**: 作業ディレクトリの設定
-- **ソース**: [src/core/process/exec.ts](https://github.com/aku11i/phantom/blob/main/src/core/process/exec.ts)
+**構造**:
+```
+git/
+├── executor.ts          # メインGitコマンドエグゼキューター
+└── libs/               # Git操作ラッパー
+    ├── add-worktree.ts
+    ├── attach-worktree.ts
+    ├── branch-exists.ts
+    ├── get-current-branch.ts
+    ├── get-git-root.ts
+    └── list-worktrees.ts
+```
 
-#### `shell.ts`
-- **目的**: インタラクティブシェルの生成
-- **関数**: `spawnShell(name: string): Promise<Result<void>>`
-- **機能**:
-  - PHANTOM環境変数の設定
-  - ユーザーの優先シェルを使用
-  - インタラクティブモード
-- **ソース**: [src/core/process/shell.ts](https://github.com/aku11i/phantom/blob/main/src/core/process/shell.ts)
+**Gitエグゼキューター**:
+```typescript
+class GitExecutor {
+  execute(args: string[]): Result<string>;
+  executeJson<T>(args: string[]): Result<T>;
+}
+```
 
-### Git操作 (`src/core/git/`)
+**Gitライブラリ**:
+各ライブラリは特定のGit操作をラップします：
+- `addWorktree()` - 新しいworktreeを作成
+- `getCurrentBranch()` - アクティブブランチを取得
+- `getGitRoot()` - リポジトリルートを検索
+- `listWorktrees()` - すべてのworktreeをリスト表示
 
-#### `executor.ts`
-- **目的**: 集中化されたGitコマンド実行
-- **クラス**: `GitExecutor`
-- **メソッド**:
-  ```typescript
-  async exec(args: string[]): Promise<Result<string>>
-  async execLines(args: string[]): Promise<Result<string[]>>
-  ```
-- **機能**:
-  - 一貫したエラーハンドリング
-  - 出力解析
-  - テスト用モック可能
-- **ソース**: [src/core/git/executor.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/executor.ts)
+#### Processモジュール（`src/core/process/`）
 
-### Gitヘルパーライブラリ (`src/core/git/libs/`)
+ソース: [src/core/process/](https://github.com/aku11i/phantom/blob/main/src/core/process/)
 
-#### `add-worktree.ts`
-- **目的**: Git worktree addラッパー
-- **関数**: `addWorktree(path: string, branch: string): Promise<Result<void>>`
-- **ソース**: [src/core/git/libs/add-worktree.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/libs/add-worktree.ts)
+**ファイル**:
+- `spawn.ts` - コアプロセス生成
+- `exec.ts` - コマンド実行
+- `shell.ts` - インタラクティブシェル
+- `errors.ts` - プロセスエラー
 
-#### `get-current-branch.ts`
-- **目的**: 現在のブランチ名を取得
-- **関数**: `getCurrentBranch(): Promise<Result<string>>`
-- **ソース**: [src/core/git/libs/get-current-branch.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/libs/get-current-branch.ts)
+**主要型**:
+```typescript
+interface SpawnOptions {
+  cwd?: string;
+  env?: Record<string, string>;
+  stdio?: StdioOptions;
+}
+```
 
-#### `get-git-root.ts`
-- **目的**: Gitリポジトリのルートを検索
-- **関数**: `getGitRoot(): Promise<Result<string>>`
-- **ソース**: [src/core/git/libs/get-git-root.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/libs/get-git-root.ts)
+**責任**:
+- 安全なプロセス生成
+- I/Oストリーム管理
+- シグナル処理
+- エラー伝播
 
-#### `list-worktrees.ts`
-- **目的**: Git worktreeリストを解析
-- **関数**: `listGitWorktrees(): Promise<Result<GitWorktree[]>>`
-- **ソース**: [src/core/git/libs/list-worktrees.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/libs/list-worktrees.ts)
+#### パス管理（`src/core/paths.ts`）
 
-#### `branch-exists.ts`
-- **目的**: ブランチが存在するか確認
-- **関数**: `branchExists(branch: string): Promise<Result<boolean>>`
-- **ソース**: [src/core/git/libs/branch-exists.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/libs/branch-exists.ts)
+ソース: [src/core/paths.ts](https://github.com/aku11i/phantom/blob/main/src/core/paths.ts)
 
-### 型定義 (`src/core/types/`)
+**関数**:
+- `getWorktreeBasePath()` - phantomのベースディレクトリ
+- `getWorktreePath()` - phantomへのフルパス
+- `ensureWorktreeDirectory()` - ディレクトリを作成
 
-#### `result.ts`
-- **目的**: エラーハンドリング用のResult型
-- **型定義**:
-  ```typescript
-  type Result<T, E = Error> = 
-    | { ok: true; value: T }
-    | { ok: false; error: E }
-  ```
-- **ヘルパー関数**:
-  ```typescript
-  namespace Result {
-    function ok<T>(value: T): Result<T>
-    function err<E>(error: E): Result<never, E>
-    function isOk<T>(result: Result<T>): result is Ok<T>
-    function isErr<T, E>(result: Result<T, E>): result is Err<E>
-  }
-  ```
-- **ソース**: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+**パス構造**:
+```
+/tmp/phantom/
+└── <repo-name>/
+    ├── <phantom-1>/
+    ├── <phantom-2>/
+    └── <phantom-3>/
+```
 
-## モジュールガイドライン
+#### Typesモジュール（`src/core/types/`）
 
-### 新しいモジュールの作成
+ソース: [src/core/types/](https://github.com/aku11i/phantom/blob/main/src/core/types/)
 
-1. **単一責任**: 各モジュールは1つの明確な目的を持つべき
-2. **明示的な依存関係**: 必要なものだけをインポート
-3. **Result型**: 失敗する可能性のある操作にはResult<T>を使用
-4. **純粋関数**: 可能な限り純粋関数を優先
-5. **テスト可能性**: テストを念頭に置いて設計
+**ファイル**:
+- `result.ts` - Result型実装
 
-### モジュール規約
+**Result型**:
+```typescript
+type Result<T, E = Error> = 
+  | { ok: true; value: T }
+  | { ok: false; error: E }
 
-1. **命名**:
-   - 説明的な名前を使用
-   - ファイル名をメインエクスポートと一致させる
-   - ディレクトリにはindex.tsを使用
+namespace Result {
+  function ok<T>(value: T): Result<T>;
+  function error<E>(error: E): Result<never, E>;
+}
+```
 
-2. **エクスポート**:
-   - パブリックAPIのみエクスポート
-   - 名前付きエクスポートを使用
-   - JSDocでエクスポートを文書化
+## モジュール通信パターン
 
-3. **依存関係**:
-   - コアモジュールはCLIに依存しない
-   - クロスモジュール依存関係を最小化
-   - テスト用に依存性注入を使用
+### 1. コマンドフロー
+
+```mermaid
+sequenceDiagram
+    participant CLI
+    participant Handler
+    participant Core
+    participant Git
+    
+    CLI->>Handler: コマンド + 引数
+    Handler->>Core: ビジネス操作
+    Core->>Git: Gitコマンド
+    Git-->>Core: Result<Data>
+    Core-->>Handler: Result<DomainObject>
+    Handler->>CLI: 出力をフォーマット
+```
+
+### 2. エラーフロー
+
+```mermaid
+graph LR
+    A[Gitエラー] --> B[Result.error]
+    B --> C[コアレイヤー]
+    C --> D[ドメインエラー]
+    D --> E[ハンドラー]
+    E --> F[ユーザーメッセージ]
+    
+    style A fill:#f99
+    style F fill:#9f9
+```
+
+### 3. データ変換
+
+各レイヤーはデータを適切に変換します：
+
+1. **Gitレイヤー**: 生の文字列 → 解析されたデータ
+2. **コアレイヤー**: 解析されたデータ → ドメインオブジェクト
+3. **CLIレイヤー**: ドメインオブジェクト → ユーザー出力
+
+## モジュール境界とルール
+
+### 1. 依存関係ルール
+
+- **下向きのみ**: 上位レイヤーは下位レイヤーに依存
+- **上向きなし**: コアはCLIからインポートしない
+- **循環なし**: 構造により強制
+
+### 2. インターフェース境界
+
+各モジュールは明確なインターフェースを公開します：
+
+```typescript
+// 良い: 明確なモジュールインターフェース
+export function createWorktree(
+  name: string, 
+  branch?: string
+): Result<WorktreeInfo>
+
+// 悪い: 内部を公開
+export function executeGitCommand(
+  args: string[]
+): ChildProcess  // Node.js型を公開しない
+```
+
+### 3. 型境界
+
+- コアレイヤーのドメイン型
+- CLIレイヤーにとどまるCLI型
+- `types/`モジュールの共有型
 
 ## テスト構造
 
-各モジュールには対応するテストファイルがあります：
-- `module.ts` → `module.test.ts`
-- テストはソースファイルの隣に配置
-- Node.jsビルトインテストランナーを使用
-- 外部依存関係をモック
+テストファイルはソースと同じ場所に配置されます：
 
-テスト構造の例：
-```typescript
-import { test, mock } from "node:test";
-import assert from "node:assert";
-
-test("モジュール機能", async () => {
-  // テスト実装
-});
 ```
+src/
+├── core/
+│   ├── worktree/
+│   │   ├── create.ts
+│   │   ├── create.test.ts    # ユニットテスト
+│   │   ├── delete.ts
+│   │   └── delete.test.ts
+│   └── git/
+│       ├── executor.ts
+│       └── executor.test.ts
+```
+
+**テストパターン**:
+- 外部依存関係をモック
+- 純粋関数を直接テスト
+- ワークフローの統合テスト
+
+## モジュールの責任
+
+### 明確な分離
+
+| モジュール | 責任 | 責任ではない |
+|--------|----------------|-------------------|
+| CLIハンドラー | ユーザーインタラクション | ビジネスロジック |
+| Core Worktree | Phantomライフサイクル | Gitコマンド |
+| Gitモジュール | Git実行 | ビジネスルール |
+| Processモジュール | プロセス生成 | コマンドロジック |
+| Typesモジュール | 共有型 | 実装 |
+
+### 単一責任の例
+
+**良い - 単一責任**:
+```typescript
+// validate.ts - 検証のみ
+export function validateWorktreeName(name: string): Result<void>
+
+// create.ts - 作成のみ
+export function createWorktree(name: string): Result<WorktreeInfo>
+```
+
+**悪い - 複数の責任**:
+```typescript
+// 関心事を混在させない
+export function createAndValidateWorktree(
+  name: string,
+  showOutput: boolean  // コアにUIの関心事！
+): Result<WorktreeInfo>
+```
+
+## インポートガイドライン
+
+### 1. インポート順序
+
+```typescript
+// 1. Node.js組み込み
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+
+// 2. 外部依存関係（ランタイムにはなし）
+
+// 3. 内部 - 絶対パス
+import { Result } from "../types/result.js";
+
+// 4. 内部 - 相対パス
+import { validateWorktreeName } from "./validate.js";
+```
+
+### 2. バレルエクスポート
+
+バレルエクスポート（index.ts）を避ける理由：
+- インポートを明示的に保つ
+- ツリーシェイキングを改善
+- 循環依存を減らす
+
+### 3. ファイル拡張子
+
+常に`.js`拡張子を含める：
+```typescript
+// 正しい - ESMは拡張子を必要とする
+import { createWorktree } from "./create.js";
+
+// 間違い - ランタイムで失敗する
+import { createWorktree } from "./create";
+```
+
+## 将来のモジュールに関する考慮事項
+
+### 潜在的な新しいモジュール
+
+1. **Configモジュール**
+   - ユーザー設定
+   - リポジトリ設定
+   - デフォルト値
+
+2. **Pluginモジュール**
+   - プラグインローディング
+   - フック管理
+   - APIサーフェス
+
+3. **Telemetryモジュール**
+   - 使用状況メトリクス
+   - パフォーマンストラッキング
+   - エラーレポート
+
+### モジュール原則
+
+新しいモジュールを追加する際：
+
+1. **単一目的**: 明確な責任が1つ
+2. **明確なインターフェース**: 明確に定義されたパブリックAPI
+3. **テスト可能**: 可能な限り純粋関数
+4. **文書化**: 明確なモジュールドキュメント
+5. **一貫性**: 既存のパターンに従う
 
 ## まとめ
 
-Phantomのモジュール構造は明確な原則に従っています：
-- **関心の分離**: CLI、ビジネスロジック、システムインタラクションは分離
-- **依存関係の方向**: 依存関係は内側に流れる（CLI → Core → System）
-- **テスト可能性**: すべてのモジュールは簡単にテストできるよう設計
-- **保守性**: 明確な責任と最小限の結合
+Phantomのモジュール構造は以下を提供します：
 
-この構造は、コード品質とシンプルさを維持しながら将来の成長をサポートします。
+1. **明確な境界**: 明確に定義されたレイヤーと責任
+2. **保守性**: コードの検索と変更が簡単
+3. **テスト可能性**: 明確なインターフェースを持つ分離されたモジュール
+4. **スケーラビリティ**: 新機能が自然に適合
+5. **型安全性**: 全体を通じた強い型付け
+
+モジュラーアーキテクチャにより、プロジェクトが成長してもコードベースがクリーンで理解しやすく、拡張可能なままであることが保証されます。

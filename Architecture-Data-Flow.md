@@ -1,376 +1,518 @@
 # Data Flow
 
-This document illustrates how data flows through Phantom during various operations, providing sequence diagrams and detailed explanations of each major command.
+This document illustrates how data moves through Phantom's system, from user input to final output.
 
 ## Overview
 
-Phantom follows a consistent data flow pattern:
-1. **User Input** → CLI parses arguments
-2. **CLI Handler** → Validates and transforms input
-3. **Core Logic** → Executes business logic
-4. **Git/System** → Interacts with external systems
-5. **Result** → Propagates back through layers
-6. **Output** → Formats for user display
+Data flows through Phantom in a predictable, unidirectional manner:
 
-## Command: Create Worktree
+```mermaid
+graph LR
+    A[User Input] --> B[CLI Parser]
+    B --> C[Command Handler]
+    C --> D[Core Logic]
+    D --> E[Git Operations]
+    E --> F[System Calls]
+    F --> G[Results]
+    G --> H[Output Formatting]
+    H --> I[User Output]
+    
+    style A fill:#9f9
+    style I fill:#9f9
+    style D fill:#ff9
+    style E fill:#f9f
+```
 
-### Sequence Diagram
+## Command Execution Flow
+
+### 1. Create Command Flow
+
+Example: `phantom create feature-xyz origin/main`
 
 ```mermaid
 sequenceDiagram
     participant User
     participant CLI
     participant CreateHandler
-    participant CreateCore
-    participant Validate
-    participant Paths
-    participant Git
+    participant WorktreeCore
+    participant GitModule
     participant FileSystem
     
-    User->>CLI: phantom create feature/new-api
-    CLI->>CreateHandler: { name: "feature/new-api", options }
+    User->>CLI: phantom create feature-xyz origin/main
     
-    CreateHandler->>Validate: validateWorktreeName("feature/new-api")
-    Validate-->>CreateHandler: Result.ok("feature/new-api")
+    CLI->>CreateHandler: {name: "feature-xyz", branch: "origin/main"}
     
-    CreateHandler->>CreateCore: createWorktree("feature/new-api")
+    CreateHandler->>WorktreeCore: validateWorktreeName("feature-xyz")
+    WorktreeCore-->>CreateHandler: Result.ok()
     
-    CreateCore->>Paths: gitRoot()
-    Paths->>Git: exec(["rev-parse", "--show-toplevel"])
-    Git-->>Paths: "/path/to/repo"
-    Paths-->>CreateCore: Result.ok("/path/to/repo")
+    CreateHandler->>GitModule: getGitRoot()
+    GitModule->>FileSystem: git rev-parse --show-toplevel
+    FileSystem-->>GitModule: "/path/to/repo"
+    GitModule-->>CreateHandler: Result.ok("/path/to/repo")
     
-    CreateCore->>Paths: worktreePath("feature/new-api")
-    Paths-->>CreateCore: Result.ok("/.git/phantom/worktrees/feature-new-api")
+    CreateHandler->>GitModule: branchExists("origin/main")
+    GitModule->>FileSystem: git rev-parse --verify
+    FileSystem-->>GitModule: "commit-sha"
+    GitModule-->>CreateHandler: Result.ok(true)
     
-    CreateCore->>Git: exec(["checkout", "-b", "feature/new-api"])
-    Git-->>CreateCore: Result.ok("Switched to new branch")
+    CreateHandler->>WorktreeCore: createWorktree("feature-xyz", "origin/main")
     
-    CreateCore->>Git: exec(["worktree", "add", path, "feature/new-api"])
-    Git-->>CreateCore: Result.ok("Preparing worktree")
+    WorktreeCore->>GitModule: addWorktree(name, branch, path)
+    GitModule->>FileSystem: git worktree add
+    FileSystem-->>GitModule: success
     
-    CreateCore-->>CreateHandler: Result.ok(worktreePath)
-    CreateHandler->>CLI: output.success("Created phantom")
-    CLI-->>User: ✓ Created phantom 'feature/new-api'
+    GitModule-->>WorktreeCore: Result.ok(WorktreeInfo)
+    WorktreeCore-->>CreateHandler: Result.ok(WorktreeInfo)
+    
+    CreateHandler->>CLI: formatSuccess(WorktreeInfo)
+    CLI->>User: "Created phantom 'feature-xyz' at /tmp/phantom/repo/feature-xyz"
 ```
 
-### Data Transformations
+### 2. List Command Flow
 
-1. **Input**: `"feature/new-api"` (string)
-2. **Validation**: Ensures no path separators, not empty, valid Git branch name
-3. **Path Generation**: `"feature/new-api"` → `"feature-new-api"` (directory safe)
-4. **Full Path**: `"/.git/phantom/worktrees/feature-new-api"`
-5. **Output**: Success message with created path
-
-### Error Flows
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant CLI
-    participant Handler
-    participant Core
-    participant Git
-    
-    User->>CLI: phantom create existing-branch
-    CLI->>Handler: { name: "existing-branch" }
-    Handler->>Core: createWorktree("existing-branch")
-    Core->>Git: exec(["checkout", "-b", "existing-branch"])
-    Git-->>Core: Result.err("branch already exists")
-    Core-->>Handler: Result.err(GitError)
-    Handler->>CLI: handleError(GitError)
-    CLI-->>User: ✗ Error: Branch 'existing-branch' already exists
-```
-
-## Command: List Worktrees
-
-### Sequence Diagram
+Example: `phantom list`
 
 ```mermaid
 sequenceDiagram
     participant User
     participant CLI
     participant ListHandler
-    participant ListCore
-    participant Git
-    participant Paths
+    participant WorktreeCore
+    participant GitModule
+    participant OutputFormatter
     
     User->>CLI: phantom list
-    CLI->>ListHandler: execute()
     
-    ListHandler->>ListCore: listWorktrees()
+    CLI->>ListHandler: {}
     
-    ListCore->>Git: execLines(["worktree", "list", "--porcelain"])
-    Git-->>ListCore: ["worktree /path/to/repo", "HEAD abc123", "branch refs/heads/main", ...]
+    ListHandler->>WorktreeCore: listWorktrees()
     
-    ListCore->>ListCore: parseWorktreeOutput(lines)
+    WorktreeCore->>GitModule: listWorktrees()
+    GitModule->>GitModule: git worktree list --porcelain
+    GitModule-->>WorktreeCore: Result.ok(GitWorktreeData[])
     
-    loop For each worktree
-        ListCore->>Paths: extractPhantomName(path)
-        Paths-->>ListCore: name or null
+    WorktreeCore->>WorktreeCore: Transform to WorktreeInfo[]
+    WorktreeCore-->>ListHandler: Result.ok(WorktreeInfo[])
+    
+    ListHandler->>OutputFormatter: formatTable(worktrees)
+    OutputFormatter-->>ListHandler: Formatted table string
+    
+    ListHandler->>CLI: Output table
+    CLI->>User: Display formatted table
+```
+
+## Data Transformation Pipeline
+
+### 1. Input Processing
+
+```mermaid
+graph TB
+    A[Raw CLI Args] --> B[Parsed Arguments]
+    B --> C[Validated Input]
+    C --> D[Domain Objects]
+    
+    subgraph "CLI Layer"
+        A
+        B
     end
     
-    ListCore-->>ListHandler: Result.ok(worktrees[])
+    subgraph "Handler Layer"
+        C
+    end
     
-    ListHandler->>CLI: output.list(worktrees)
-    CLI-->>User: feature/new-api → /path/to/.git/phantom/worktrees/feature-new-api
-    CLI-->>User: • main → /path/to/repo
+    subgraph "Core Layer"
+        D
+    end
 ```
 
-### Data Structure
+**Example Transformations:**
 
-Git worktree output (porcelain format):
+```typescript
+// Raw input
+["create", "my-feature", "origin/main"]
+
+// Parsed arguments
+{
+  command: "create",
+  args: ["my-feature", "origin/main"],
+  flags: {}
+}
+
+// Validated input
+{
+  name: "my-feature",
+  branch: "origin/main"
+}
+
+// Domain object
+{
+  name: "my-feature",
+  branch: "origin/main",
+  path: "/tmp/phantom/repo/my-feature"
+}
 ```
-worktree /path/to/repo
-HEAD abc123def456
+
+### 2. Git Data Processing
+
+```mermaid
+graph LR
+    A[Git CLI Output] --> B[Raw String]
+    B --> C[Parsed Data]
+    C --> D[Domain Model]
+    D --> E[Result Type]
+    
+    style A fill:#f9f
+    style E fill:#9f9
+```
+
+**Example: Worktree List Parsing**
+
+```typescript
+// Git output (porcelain format)
+`worktree /path/to/main
+HEAD abc123
 branch refs/heads/main
 
-worktree /path/to/.git/phantom/worktrees/feature-new-api  
-HEAD 789012345678
-branch refs/heads/feature/new-api
-```
+worktree /tmp/phantom/repo/feature
+HEAD def456
+branch refs/heads/feature`
 
-Transformed to:
-```typescript
+// Parsed data
+[
+  {
+    path: "/path/to/main",
+    head: "abc123",
+    branch: "refs/heads/main"
+  },
+  {
+    path: "/tmp/phantom/repo/feature",
+    head: "def456", 
+    branch: "refs/heads/feature"
+  }
+]
+
+// Domain model
 [
   {
     name: "main",
-    path: "/path/to/repo",
+    path: "/path/to/main",
     branch: "main",
-    current: true
+    isMain: true
   },
   {
-    name: "feature/new-api",
-    path: "/path/to/.git/phantom/worktrees/feature-new-api",
-    branch: "feature/new-api",
-    current: false
+    name: "feature",
+    path: "/tmp/phantom/repo/feature",
+    branch: "feature",
+    isMain: false
   }
 ]
 ```
 
-## Command: Execute in Worktree
+## Error Flow
 
-### Sequence Diagram
+### Error Propagation
 
 ```mermaid
-sequenceDiagram
-    participant User
-    participant CLI
-    participant ExecHandler
-    participant ExecCore
-    participant WhereCore
-    participant Process
-    participant ChildProcess
+graph TB
+    A[System Error] --> B[Git Error]
+    B --> C[Domain Error]
+    C --> D[User Error]
     
-    User->>CLI: phantom exec feature/api npm test
-    CLI->>ExecHandler: { name: "feature/api", command: "npm", args: ["test"] }
+    subgraph "Infrastructure"
+        A
+    end
     
-    ExecHandler->>WhereCore: whereWorktree("feature/api")
-    WhereCore->>WhereCore: listWorktrees()
-    WhereCore->>WhereCore: find by name
-    WhereCore-->>ExecHandler: Result.ok("/path/to/worktree")
+    subgraph "Git Module"
+        B
+    end
     
-    ExecHandler->>ExecCore: execInWorktree("feature/api", "npm", ["test"])
+    subgraph "Core Module"
+        C
+    end
     
-    ExecCore->>Process: spawnProcess("npm", ["test"], { cwd: path })
-    Process->>ChildProcess: spawn("npm", ["test"])
+    subgraph "CLI Layer"
+        D
+    end
     
-    ChildProcess-->>Process: stdout/stderr streams
-    Process-->>User: [live output from npm test]
-    
-    ChildProcess-->>Process: exit(0)
-    Process-->>ExecCore: Result.ok()
-    ExecCore-->>ExecHandler: Result.ok()
-    ExecHandler->>CLI: exit(0)
+    style A fill:#f99
+    style D fill:#fcc
 ```
 
-### Process Options
+**Error Transformation Example:**
 
 ```typescript
-{
-  cwd: "/path/to/worktree",      // Execute in worktree directory
-  stdio: "inherit",               // Pass through all I/O
-  env: process.env               // Inherit environment
-}
+// System error
+Error: Command failed: git worktree add
+fatal: 'feature' is already checked out
+
+// Git module error
+GitError: Worktree 'feature' already exists
+
+// Domain error  
+WorktreeError: A phantom named 'feature' already exists
+
+// User message
+Error: A phantom named 'feature' already exists.
+Try a different name or delete the existing phantom first.
 ```
 
-## Command: Shell in Worktree
-
-### Sequence Diagram
+### Result Type Flow
 
 ```mermaid
 sequenceDiagram
+    participant Git
+    participant Core
+    participant Handler
     participant User
-    participant CLI
-    participant ShellHandler
-    participant ShellCore
+    
+    Git->>Git: Execute command
+    
+    alt Success
+        Git->>Core: Result.ok(data)
+        Core->>Core: Transform data
+        Core->>Handler: Result.ok(domainObject)
+        Handler->>User: Success message
+    else Failure
+        Git->>Core: Result.error(gitError)
+        Core->>Core: Map to domain error
+        Core->>Handler: Result.error(domainError)
+        Handler->>User: Error message + help
+    end
+```
+
+## State Flow
+
+### Worktree State Management
+
+```mermaid
+stateDiagram-v2
+    [*] --> NonExistent
+    NonExistent --> Creating: create command
+    Creating --> Active: git worktree add
+    Active --> Deleting: delete command
+    Deleting --> NonExistent: git worktree remove
+    
+    Active --> Active: exec/shell commands
+    
+    Creating --> NonExistent: error
+    Deleting --> Active: error
+```
+
+### Process State Flow
+
+```mermaid
+graph LR
+    A[Idle] --> B[Spawning]
+    B --> C[Running]
+    C --> D[Completed]
+    C --> E[Failed]
+    
+    D --> F[Exit Code 0]
+    E --> G[Exit Code > 0]
+    
+    style A fill:#ccc
+    style C fill:#9f9
+    style D fill:#9f9
+    style E fill:#f99
+```
+
+## Async Data Flow
+
+### Command Execution Pipeline
+
+```mermaid
+sequenceDiagram
+    participant Handler
     participant Process
     participant Shell
+    participant Output
     
-    User->>CLI: phantom shell feature/api
-    CLI->>ShellHandler: { name: "feature/api" }
+    Handler->>Process: exec(command)
     
-    ShellHandler->>ShellCore: spawnShell("feature/api")
+    Process->>Shell: spawn(command)
+    activate Shell
     
-    ShellCore->>ShellCore: whereWorktree("feature/api")
-    ShellCore->>ShellCore: getShellCommand()
-    Note over ShellCore: Uses $SHELL or defaults
+    loop Output Stream
+        Shell-->>Process: stdout data
+        Process-->>Handler: stream chunk
+        Handler-->>Output: display chunk
+    end
     
-    ShellCore->>Process: spawnProcess(shell, [], options)
+    Shell-->>Process: exit(code)
+    deactivate Shell
     
-    Note over Process: Sets environment variables:<br/>PHANTOM=1<br/>PHANTOM_NAME=feature/api<br/>PHANTOM_PATH=/path/to/worktree
-    
-    Process->>Shell: spawn shell process
-    Shell-->>User: [Interactive shell session]
-    
-    User->>Shell: exit
-    Shell-->>Process: exit(0)
-    Process-->>ShellCore: Result.ok()
-    ShellCore-->>ShellHandler: Result.ok()
+    Process-->>Handler: Result<ExitCode>
+    Handler-->>Output: final status
 ```
 
-### Environment Setup
+## Data Validation Flow
 
-```typescript
-{
-  cwd: worktreePath,
-  stdio: "inherit",
-  env: {
-    ...process.env,
-    PHANTOM: "1",
-    PHANTOM_NAME: "feature/api",
-    PHANTOM_PATH: "/path/to/worktree"
-  }
-}
-```
-
-## Command: Delete Worktree
-
-### Sequence Diagram
+### Input Validation Pipeline
 
 ```mermaid
-sequenceDiagram
-    participant User
-    participant CLI
-    participant DeleteHandler
-    participant DeleteCore
-    participant Git
+graph TB
+    A[User Input] --> B{Valid Format?}
+    B -->|No| C[Format Error]
+    B -->|Yes| D{Valid Characters?}
+    D -->|No| E[Character Error]
+    D -->|Yes| F{Name Available?}
+    F -->|No| G[Conflict Error]
+    F -->|Yes| H[Proceed]
     
-    User->>CLI: phantom delete feature/old --force
-    CLI->>DeleteHandler: { name: "feature/old", force: true }
+    C --> I[Error Message]
+    E --> I
+    G --> I
     
-    DeleteHandler->>DeleteCore: deleteWorktree("feature/old", true)
-    
-    DeleteCore->>DeleteCore: whereWorktree("feature/old")
-    DeleteCore->>Git: exec(["worktree", "remove", "--force", path])
-    Git-->>DeleteCore: Result.ok()
-    
-    Note over DeleteCore: Optionally delete branch<br/>(future feature)
-    
-    DeleteCore-->>DeleteHandler: Result.ok()
-    DeleteHandler->>CLI: output.success("Deleted phantom")
-    CLI-->>User: ✓ Deleted phantom 'feature/old'
+    style B fill:#ff9
+    style D fill:#ff9
+    style F fill:#ff9
+    style I fill:#f99
+    style H fill:#9f9
 ```
 
-### Force Flag Behavior
+**Validation Stages:**
 
-- Without `--force`: Git checks for uncommitted changes
-- With `--force`: Bypasses Git's safety checks
-- Maps directly to Git's `--force` flag
+1. **Format Validation**
+   - Non-empty name
+   - No path separators
+   - No special characters
 
-## Error Handling Flow
+2. **Character Validation**
+   - Alphanumeric and hyphens only
+   - No spaces or dots
+   - No path traversal
 
-### Consistent Error Propagation
+3. **Availability Check**
+   - Name not already used
+   - No conflicts with existing
+
+## Output Formatting Flow
+
+### Table Rendering Pipeline
 
 ```mermaid
-graph TD
-    A[Git Command Fails] -->|GitError| B[Core Returns Result.err]
-    B -->|Result.err| C[Handler Receives Error]
-    C -->|Determine Exit Code| D[CLI handleError]
-    D -->|Format Message| E[output.error]
-    E -->|Display| F[User Sees Error]
-    D -->|Exit Code| G[Process Exits]
+graph LR
+    A[Domain Objects] --> B[Extract Fields]
+    B --> C[Calculate Widths]
+    C --> D[Format Rows]
+    D --> E[Add Headers]
+    E --> F[Render Table]
+    
+    subgraph "Data Preparation"
+        A
+        B
+    end
+    
+    subgraph "Layout Calculation"
+        C
+    end
+    
+    subgraph "Rendering"
+        D
+        E
+        F
+    end
 ```
 
-### Error Types to Exit Codes
+**Example: List Output**
 
 ```typescript
-function getExitCode(error: Error): number {
-  if (error instanceof ValidationError) return 5;
-  if (error instanceof GitError) return 3;
-  if (error instanceof FileSystemError) return 4;
-  if (error.message.includes("not found")) return 2;
-  return 1; // General error
-}
+// Domain objects
+[
+  { name: "main", branch: "main", path: "/repo" },
+  { name: "feature", branch: "feature/new", path: "/tmp/phantom/repo/feature" }
+]
+
+// Extracted fields
+[
+  ["main", "main", "/repo"],
+  ["feature", "feature/new", "/tmp/phantom/repo/feature"]
+]
+
+// Calculated widths
+{ name: 7, branch: 11, path: 25 }
+
+// Formatted output
+NAME     BRANCH       PATH
+main     main         /repo
+feature  feature/new  /tmp/phantom/repo/feature
 ```
 
 ## Performance Considerations
 
-### Caching Strategy
-
-Phantom doesn't cache data because:
-1. Git worktree state can change externally
-2. Operations are fast enough without caching
-3. Avoids cache invalidation complexity
-4. Ensures always-accurate information
-
-### Optimization Points
-
-1. **Batch Operations**: Git commands are minimized
-2. **Early Validation**: Fail fast on invalid input
-3. **Streaming Output**: Large outputs aren't buffered
-4. **Lazy Loading**: Only load what's needed
-
-## Integration Points
-
-### Git Integration
-
-All Git operations flow through `GitExecutor`:
+### Data Flow Optimization
 
 ```mermaid
-graph LR
-    A[Core Logic] -->|Command Array| B[GitExecutor]
-    B -->|spawn| C[git process]
-    C -->|stdout/stderr| B
-    B -->|Result<string>| A
+graph TB
+    A[Minimize Transformations] --> B[Stream When Possible]
+    B --> C[Cache Expensive Operations]
+    C --> D[Fail Fast]
+    
+    E[Git Calls] --> F[Batch Operations]
+    F --> G[Use Porcelain Format]
+    
+    H[Output] --> I[Progressive Rendering]
+    I --> J[Lazy Evaluation]
 ```
 
-### File System Integration
+**Optimization Strategies:**
 
-Path operations are centralized:
+1. **Stream Processing**
+   - Don't buffer entire output
+   - Process line by line
+   - Immediate user feedback
 
-```mermaid
-graph LR
-    A[Core Logic] -->|Name| B[Paths Module]
-    B -->|Validate| C[Validation]
-    B -->|Resolve| D[Path Resolution]
-    D -->|Absolute Path| A
+2. **Efficient Git Usage**
+   - Use `--porcelain` for parsing
+   - Combine operations when possible
+   - Cache repository information
+
+3. **Fast Failure**
+   - Validate early
+   - Check prerequisites first
+   - Avoid unnecessary work
+
+## Data Flow Patterns
+
+### 1. Command Pattern
+
+```typescript
+interface Command {
+  validate(input: Input): Result<ValidatedInput>
+  execute(input: ValidatedInput): Result<Output>
+  format(output: Output): string
+}
 ```
 
-## State Management
+### 2. Pipeline Pattern
 
-### Stateless Design
+```typescript
+const pipeline = 
+  parseArgs
+  .andThen(validate)
+  .andThen(execute)
+  .andThen(format)
+  .mapError(handleError)
+```
 
-Phantom maintains no internal state:
-- All state comes from Git
-- No configuration files
-- No databases or caches
-- Each command is independent
+### 3. Stream Pattern
 
-### State Sources
-
-1. **Git Worktree List**: Current worktrees
-2. **Git Branch List**: Available branches  
-3. **File System**: Worktree directories
-4. **Process Environment**: User's shell, PATH, etc.
+```typescript
+spawn(command)
+  .stdout
+  .pipe(lineParser)
+  .pipe(transformer)
+  .pipe(output)
+```
 
 ## Summary
 
-Phantom's data flow is characterized by:
-- **Predictable Patterns**: Consistent flow through layers
-- **Type Safety**: Result types ensure error handling
-- **Clear Transformations**: Data shapes are well-defined
-- **Minimal State**: Stateless operations for simplicity
-- **Direct Integration**: Thin wrappers over Git commands
+Phantom's data flow architecture ensures:
 
-This design ensures reliability, testability, and maintainability while keeping the codebase simple and focused.
+1. **Predictability**: Data flows in one direction
+2. **Traceability**: Clear transformation points
+3. **Type Safety**: Strongly typed at boundaries
+4. **Error Handling**: Explicit error propagation
+5. **Performance**: Efficient data processing
+
+The unidirectional flow and clear transformation boundaries make the system easy to understand, debug, and extend.

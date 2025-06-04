@@ -1,223 +1,239 @@
 # System Design
 
-This document explores Phantom's overall system architecture and the design patterns employed throughout the codebase.
+This document describes Phantom's overall architecture, design patterns, and architectural decisions.
 
-## Design Philosophy
+## Architectural Overview
 
-### Principles
-
-1. **Simplicity First**: Choose simple solutions over complex ones
-2. **User Experience**: Optimize for developer productivity
-3. **Reliability**: Fail gracefully with clear error messages
-4. **Performance**: Fast startup and execution
-5. **Maintainability**: Clean, readable, testable code
-
-### Constraints
-
-- Zero runtime dependencies
-- Node.js built-ins only
-- Cross-platform compatibility
-- Git worktree feature availability
-
-## System Architecture
-
-### Three-Layer Architecture
+Phantom follows a **layered architecture** with clear separation of concerns:
 
 ```mermaid
-graph TB
-    subgraph "Presentation Layer"
-        CLI[CLI Interface]
-        Output[Console Output]
+graph TD
+    subgraph "User Interface Layer"
+        CLI[CLI Entry Point]
+        Commands[Command Parser]
     end
     
-    subgraph "Business Logic Layer"
-        Core[Core Operations]
-        Validation[Input Validation]
-        Transform[Data Transformation]
+    subgraph "Application Layer"
+        Handlers[Command Handlers]
+        Output[Output Formatting]
+        ErrorHandler[Error Handling]
     end
     
-    subgraph "Data Access Layer"
-        Git[Git Commands]
+    subgraph "Domain Layer"
+        Worktree[Worktree Domain]
+        Git[Git Domain]
+        Process[Process Domain]
+    end
+    
+    subgraph "Infrastructure Layer"
+        GitCLI[Git CLI Wrapper]
         FileSystem[File System]
-        Process[Process Spawning]
+        Shell[Shell Execution]
     end
     
-    CLI --> Core
-    Core --> Validation
-    Core --> Transform
-    Transform --> Git
-    Transform --> FileSystem
-    Transform --> Process
+    CLI --> Commands
+    Commands --> Handlers
+    Handlers --> Output
+    Handlers --> ErrorHandler
+    Handlers --> Worktree
+    Handlers --> Process
+    
+    Worktree --> Git
+    Process --> Shell
+    Git --> GitCLI
+    
+    style CLI fill:#f9f,stroke:#333
+    style Handlers fill:#9ff,stroke:#333
+    style Worktree fill:#ff9,stroke:#333
+    style GitCLI fill:#9f9,stroke:#333
 ```
 
-### Layer Responsibilities
+## Design Principles
 
-#### Presentation Layer
-- Parse command-line arguments
-- Format output for users
-- Handle user interactions
-- Exit with appropriate codes
+### 1. Single Responsibility Principle (SRP)
 
-#### Business Logic Layer
-- Implement phantom operations
-- Validate inputs
-- Transform data between layers
-- Enforce business rules
+Source: [CLAUDE.md#L26-L31](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L26-L31)
 
-#### Data Access Layer
-- Execute Git commands
-- Manage file system operations
-- Spawn child processes
-- Abstract system interactions
+Each module has exactly one reason to change:
 
-## Design Patterns
+- **CLI Handlers**: Only change when command interface changes
+- **Core Logic**: Only change when business rules change
+- **Git Operations**: Only change when Git integration changes
+- **Process Management**: Only change when execution model changes
+
+### 2. Dependency Inversion Principle (DIP)
+
+High-level modules don't depend on low-level modules:
+
+```
+CLI Layer → Core Layer → Infrastructure
+         ↖             ↙
+           Interfaces
+```
+
+### 3. Open/Closed Principle (OCP)
+
+The architecture is open for extension but closed for modification:
+
+- New commands can be added without changing existing code
+- New Git operations can be added to the executor
+- Output formats can be extended
+
+### 4. Interface Segregation Principle (ISP)
+
+Modules depend only on interfaces they use:
+
+- CLI handlers don't know about Git internals
+- Core logic doesn't know about console output
+- Git operations don't know about CLI commands
+
+## Core Design Patterns
 
 ### 1. Result Type Pattern
 
-**Problem**: JavaScript's exception-based error handling makes it easy to miss error cases.
+Source: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
 
-**Solution**: A Result<T, E> type that makes errors explicit.
+Functional error handling without exceptions:
 
 ```typescript
 type Result<T, E = Error> = 
   | { ok: true; value: T }
-  | { ok: false; error: E };
+  | { ok: false; error: E }
 ```
 
-**Benefits**:
-- Forced error handling
+Benefits:
+- Explicit error handling
 - Type-safe error propagation
-- Self-documenting APIs
-- Easier testing
+- Composable operations
+- No hidden control flow
 
-**Implementation**: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+Usage example:
+```typescript
+function createWorktree(name: string): Result<WorktreeInfo> {
+  const validation = validateName(name);
+  if (!validation.ok) {
+    return validation;
+  }
+  
+  const creation = git.addWorktree(name);
+  if (!creation.ok) {
+    return creation;
+  }
+  
+  return Result.ok(creation.value);
+}
+```
 
 ### 2. Command Pattern
 
-**Problem**: Multiple CLI commands with different behaviors need consistent handling.
-
-**Solution**: Each command is a separate handler module with a standard interface.
+Each CLI command is encapsulated as a handler:
 
 ```typescript
 interface CommandHandler {
-  execute(args: CommandArgs): Promise<void>;
+  execute(args: ParsedArgs): Promise<void>;
 }
 ```
 
-**Benefits**:
-- Easy to add new commands
-- Consistent error handling
-- Testable in isolation
-- Clear separation of concerns
+Located in: [src/cli/handlers/](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/)
 
-**Implementation**: [src/cli/handlers/](https://github.com/aku11i/phantom/tree/main/src/cli/handlers)
+Benefits:
+- Decoupled command logic
+- Easy to test
+- Simple to add new commands
+- Consistent interface
 
-### 3. Factory Pattern
+### 3. Facade Pattern
 
-**Problem**: Creating complex objects (like Git executors) with proper initialization.
+Git operations are wrapped in a simplified interface:
 
-**Solution**: Factory functions that encapsulate object creation.
+Source: [src/core/git/executor.ts](https://github.com/aku11i/phantom/blob/main/src/core/git/executor.ts)
 
 ```typescript
-function createGitExecutor(options?: GitOptions): GitExecutor {
-  // Complex initialization logic
-  return new GitExecutor(options);
+class GitExecutor {
+  execute(args: string[]): Result<string>;
 }
 ```
 
-**Benefits**:
-- Encapsulates creation logic
-- Enables easier testing
-- Supports future extensions
-- Hides implementation details
+This hides the complexity of:
+- Process spawning
+- Error handling
+- Output parsing
+- Environment setup
 
 ### 4. Strategy Pattern
 
-**Problem**: Different commands need different execution strategies (shell vs exec).
+Different execution strategies for processes:
 
-**Solution**: Separate strategy implementations for different execution modes.
+Source: [src/core/process/](https://github.com/aku11i/phantom/blob/main/src/core/process/)
 
-```typescript
-interface ExecutionStrategy {
-  execute(command: string, args: string[]): Promise<Result<void>>;
-}
+- `exec.ts`: One-time command execution
+- `shell.ts`: Interactive shell sessions
+- `spawn.ts`: Core spawning logic
 
-class ShellStrategy implements ExecutionStrategy { }
-class ExecStrategy implements ExecutionStrategy { }
-```
+## Architectural Layers
 
-**Benefits**:
-- Flexible execution modes
-- Easy to add new strategies
-- Reusable across commands
-- Clear interfaces
+### 1. CLI Layer (`src/cli/`)
 
-### 5. Singleton Pattern (Modified)
+**Responsibilities:**
+- Parse command-line arguments
+- Route to appropriate handlers
+- Format output for users
+- Handle process exit codes
 
-**Problem**: Need consistent Git executor behavior across the application.
+**Key Components:**
+- Command handlers
+- Output formatter
+- Error handler
 
-**Solution**: Module-level singleton for Git operations.
+**Design Decisions:**
+- No business logic
+- Thin orchestration layer
+- Delegates to core
 
-```typescript
-// git/executor.ts
-const executor = new GitExecutor();
-export { executor as gitExecutor };
-```
+### 2. Core Layer (`src/core/`)
 
-**Benefits**:
-- Consistent Git handling
-- Reduced object creation
-- Easy to mock for tests
-- Centralized configuration
+**Responsibilities:**
+- Business logic implementation
+- Domain model management
+- Validation rules
+- Core algorithms
 
-## Error Handling Strategy
+**Key Modules:**
 
-### Error Types
+#### Worktree Module
+Source: [src/core/worktree/](https://github.com/aku11i/phantom/blob/main/src/core/worktree/)
 
-```typescript
-// Validation errors
-class ValidationError extends Error {
-  constructor(message: string, public field?: string) {
-    super(message);
-  }
-}
+- Manages phantom lifecycle
+- Validates phantom names
+- Coordinates Git operations
 
-// Git operation errors  
-class GitError extends Error {
-  constructor(message: string, public exitCode: number) {
-    super(message);
-  }
-}
+#### Git Module
+Source: [src/core/git/](https://github.com/aku11i/phantom/blob/main/src/core/git/)
 
-// File system errors
-class FileSystemError extends Error {
-  constructor(message: string, public path: string) {
-    super(message);
-  }
-}
-```
+- Wraps Git CLI commands
+- Parses Git output
+- Handles Git errors
 
-### Error Flow
+#### Process Module
+Source: [src/core/process/](https://github.com/aku11i/phantom/blob/main/src/core/process/)
 
-```mermaid
-graph LR
-    Operation[Core Operation] -->|Result.err| Handler[CLI Handler]
-    Handler -->|Format| Output[Error Output]
-    Output -->|Exit Code| Process[Process Exit]
-```
+- Spawns child processes
+- Manages process lifecycle
+- Handles I/O streams
 
-### Exit Codes
+### 3. Infrastructure Layer
 
-- `0`: Success
-- `1`: General error
-- `2`: Invalid arguments
-- `3`: Git operation failed
-- `4`: File system error
-- `5`: Validation error
+**Responsibilities:**
+- System interaction
+- External tool integration
+- I/O operations
 
-Source: [src/cli/errors.ts](https://github.com/aku11i/phantom/blob/main/src/cli/errors.ts)
+**Components:**
+- File system access
+- Process spawning
+- Git CLI execution
 
-## Data Flow Patterns
+## Data Flow Architecture
 
 ### Command Execution Flow
 
@@ -228,168 +244,249 @@ sequenceDiagram
     participant Handler
     participant Core
     participant Git
+    participant FS
     
     User->>CLI: phantom create feature
-    CLI->>Handler: parseArgs()
-    Handler->>Core: createWorktree()
-    Core->>Git: exec(['worktree', 'add'])
-    Git-->>Core: Result<output>
-    Core-->>Handler: Result<path>
-    Handler-->>CLI: formatOutput()
-    CLI-->>User: Success message
+    activate CLI
+    
+    CLI->>Handler: route(command, args)
+    activate Handler
+    
+    Handler->>Core: validateWorktreeName(name)
+    activate Core
+    Core-->>Handler: Result<void>
+    deactivate Core
+    
+    alt Validation Failed
+        Handler->>CLI: formatError(error)
+        CLI->>User: Display error
+    else Validation Passed
+        Handler->>Core: createWorktree(name, branch)
+        activate Core
+        
+        Core->>Git: getCurrentBranch()
+        activate Git
+        Git->>FS: git branch --show-current
+        FS-->>Git: branch name
+        Git-->>Core: Result<string>
+        deactivate Git
+        
+        Core->>Git: addWorktree(name, branch)
+        activate Git
+        Git->>FS: git worktree add
+        FS-->>Git: success
+        Git-->>Core: Result<WorktreeInfo>
+        deactivate Git
+        
+        Core-->>Handler: Result<WorktreeInfo>
+        deactivate Core
+        
+        Handler->>CLI: formatSuccess(info)
+        CLI->>User: Display success
+    end
+    
+    deactivate Handler
+    deactivate CLI
 ```
 
-### State Management
+### Error Propagation Flow
 
-Phantom is stateless - all state is derived from:
-1. Git repository state
-2. File system state
-3. Command arguments
-
-No configuration files or databases are used.
-
-## Concurrency Model
-
-### Process Spawning
-
-All Git operations are sequential to avoid conflicts:
-
-```typescript
-class GitExecutor {
-  private queue: Promise<any> = Promise.resolve();
-  
-  async exec(args: string[]): Promise<Result<string>> {
-    this.queue = this.queue.then(() => this.runGit(args));
-    return this.queue;
-  }
-}
+```mermaid
+graph TB
+    A[Git Command Fails] --> B[Create Error Result]
+    B --> C[Propagate to Core]
+    C --> D[Transform to Domain Error]
+    D --> E[Return to Handler]
+    E --> F[Format User Message]
+    F --> G[Set Exit Code]
+    G --> H[Display to User]
+    
+    style A fill:#f99
+    style H fill:#9f9
 ```
 
-### Child Process Management
+## Module Architecture
 
-- Inherit stdio for interactive commands
-- Capture output for non-interactive commands
-- Proper signal handling for cleanup
+### Dependency Graph
 
-## Security Design
-
-### Input Validation
-
-All user inputs are validated:
-
-```typescript
-function validateWorktreeName(name: string): Result<string> {
-  if (!name) return Result.err("Name cannot be empty");
-  if (name.includes('/')) return Result.err("Invalid character");
-  if (name.startsWith('.')) return Result.err("Cannot start with dot");
-  return Result.ok(name);
-}
+```mermaid
+graph TD
+    subgraph "Entry Points"
+        bin[bin/phantom.ts]
+    end
+    
+    subgraph "CLI Layer"
+        handlers[handlers/*]
+        output[output.ts]
+        errors[errors.ts]
+    end
+    
+    subgraph "Core Layer"
+        worktree[worktree/*]
+        git[git/*]
+        process[process/*]
+        paths[paths.ts]
+        types[types/*]
+    end
+    
+    bin --> handlers
+    handlers --> output
+    handlers --> errors
+    handlers --> worktree
+    handlers --> process
+    
+    worktree --> git
+    worktree --> paths
+    worktree --> types
+    
+    process --> types
+    git --> types
+    
+    style bin fill:#f9f
+    style handlers fill:#9ff
+    style worktree fill:#ff9
 ```
 
-### Path Traversal Prevention
+### Module Boundaries
 
-- No user input in paths without validation
-- All paths resolved within repository
-- Symbolic links handled safely
+1. **No Upward Dependencies**: Core never imports from CLI
+2. **Interface Boundaries**: Modules communicate through defined interfaces
+3. **Shared Types**: Common types in `types/` module
+4. **No Circular Dependencies**: Enforced by module structure
 
-### Command Injection Prevention
+## State Management
 
-- No shell interpretation of arguments
-- Direct array passing to spawn
-- Quoted arguments when necessary
+### Stateless Design
 
-## Performance Considerations
+Phantom is designed to be stateless:
 
-### Startup Performance
+- No daemon processes
+- No persistent configuration
+- No background services
+- Each invocation is independent
 
-- Zero dependencies = fast startup
-- Lazy loading where possible
-- Minimal initialization
+Benefits:
+- Simple mental model
+- Easy to reason about
+- No state corruption
+- Parallel execution safe
 
-### Memory Usage
+### Git as State Store
 
-- Stateless operation
-- No caching (rely on Git's caching)
-- Streams for large outputs
+All state is stored in Git:
+
+- Worktree information in `.git/worktrees/`
+- Branch information in Git refs
+- No custom state files
+
+## Error Handling Architecture
+
+### Error Categories
+
+1. **Validation Errors**
+   - Invalid phantom names
+   - Missing arguments
+   - Invalid branches
+
+2. **Git Errors**
+   - Repository not found
+   - Branch doesn't exist
+   - Worktree conflicts
+
+3. **System Errors**
+   - Permission denied
+   - Disk full
+   - Process failures
+
+### Error Recovery Strategy
+
+```mermaid
+graph LR
+    A[Operation] --> B{Recoverable?}
+    B -->|Yes| C[Retry/Suggest Fix]
+    B -->|No| D[Clean Failure]
+    C --> E[User Action]
+    D --> F[Exit with Code]
+    E --> A
+```
+
+## Performance Architecture
 
 ### Optimization Strategies
 
-1. **Batching**: Multiple Git operations combined
-2. **Short-circuiting**: Early returns on errors
-3. **Minimal I/O**: Read only what's needed
+1. **Zero Dependencies**: Fast startup
+2. **Bundled Executable**: Single file distribution
+3. **Lazy Loading**: Load only what's needed
+4. **Direct Git CLI**: No abstraction overhead
 
-## Extensibility Points
+### Scalability Considerations
 
-### Adding New Commands
+- O(n) operations for n worktrees
+- No exponential algorithms
+- Efficient Git command usage
+- Minimal memory footprint
 
-1. Create handler in `src/cli/handlers/`
-2. Implement core logic in `src/core/`
-3. Register in CLI router
-4. Add tests
+## Security Architecture
 
-### Supporting New VCS
+### Input Validation
 
-1. Abstract Git operations to interface
-2. Implement alternative backends
-3. Use strategy pattern for selection
-
-### Plugin Architecture (Future)
+All user input is validated:
 
 ```typescript
-interface PhantomPlugin {
-  name: string;
-  commands: CommandDefinition[];
-  hooks?: LifecycleHooks;
+function validateWorktreeName(name: string): Result<void> {
+  // Check for path traversal
+  if (name.includes('..') || name.includes('/')) {
+    return Result.error(new Error('Invalid characters'));
+  }
+  // Additional validation...
 }
 ```
 
-## Testing Strategy
+### Process Execution
 
-### Unit Test Design
+Safe command execution:
 
-- Mock all external dependencies
-- Test success and failure paths
-- Use Result types for assertions
+- No shell interpolation by default
+- Explicit shell mode for interactive sessions
+- Controlled environment variables
 
-### Integration Test Design
+## Future Architecture Considerations
 
-- Test command handlers end-to-end
-- Mock only Git and file system
-- Verify user-facing behavior
+### Extensibility Points
 
-### Mock Strategy
+1. **Plugin System**
+   - Command plugins
+   - Output format plugins
+   - Git provider plugins
 
-```typescript
-mock.module("../git/executor", {
-  namedExports: {
-    gitExecutor: mockGitExecutor
-  }
-});
-```
+2. **Configuration System**
+   - User preferences
+   - Repository settings
+   - Global configuration
 
-## Future Considerations
+3. **Event System**
+   - Lifecycle hooks
+   - Progress reporting
+   - Telemetry
 
-### Potential Improvements
+### Architectural Invariants
 
-1. **Async Operations**: Parallel worktree operations
-2. **Caching**: Cache Git status for performance
-3. **Hooks**: Pre/post command hooks
-4. **Configuration**: User preferences
+These must be maintained:
 
-### Maintaining Simplicity
-
-Any additions must:
-- Justify complexity with user value
-- Maintain zero-dependency goal
-- Follow existing patterns
-- Include comprehensive tests
+1. Zero runtime dependencies
+2. Stateless operation
+3. Git as single source of truth
+4. Clean layer separation
+5. Functional error handling
 
 ## Summary
 
-Phantom's system design prioritizes:
-- **Simplicity**: Clean architecture, minimal dependencies
-- **Reliability**: Explicit error handling, validation
-- **Performance**: Fast startup, efficient operations
-- **Maintainability**: Clear patterns, comprehensive tests
+Phantom's architecture is designed for:
 
-The design supports future growth while maintaining the core philosophy of being a lightweight, reliable tool for Git worktree management.
+1. **Simplicity**: Easy to understand and maintain
+2. **Performance**: Fast execution with minimal overhead
+3. **Reliability**: Predictable behavior and error handling
+4. **Extensibility**: Easy to add new features
+5. **Testability**: Clear boundaries and pure functions
+
+The layered architecture with functional patterns creates a robust, maintainable system that enhances Git workflow productivity.

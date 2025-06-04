@@ -1,538 +1,582 @@
 # ローカル開発
 
-このガイドでは、セットアップ、ワークフロー、一般的なタスクを含む、Phantomをローカルで開発するために必要なすべてを説明します。
+[English](./Development-Guides-Local-Development.md) | **日本語**
+
+このガイドでは、開発中のPhantomをローカルで実行する方法について、セットアップ、ワークフロー、一般的なタスクを含めて説明します。
 
 ## 前提条件
 
-ローカル開発を始める前に、以下がインストールされていることを確認してください：
+ローカル開発を始める前に、以下があることを確認してください：
 
-1. **Node.js v22+** がインストールされている
-2. **Git v2.15+** がインストールされている
-3. **pnpm v9+** がインストールされている
-4. **VS Code** または好みのエディタ
+- Node.js v22.0.0以上
+- pnpm v10.8.1以上
+- Git（worktreeサポート付き）
+- コードエディター（VS Code推奨）
 
-詳細なインストール手順については[Development Setup](https://github.com/aku11i/phantom/wiki/Development-Setup)を参照してください。
+詳細なインストール手順については、[開発セットアップ](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Development-Setup)を参照してください。
 
 ## はじめに
 
-### 1. フォークとクローン
+### 1. クローンとセットアップ
 
 ```bash
-# まずGitHubでリポジトリをフォークしてから：
-git clone https://github.com/YOUR_USERNAME/phantom.git
+# リポジトリをクローン
+git clone https://github.com/aku11i/phantom.git
 cd phantom
-```
 
-### 2. 依存関係のインストール
-
-```bash
+# 依存関係をインストール
 pnpm install
+
+# セットアップを確認
+pnpm test
 ```
 
-### 3. プロジェクトのビルド
+### 2. ソースから実行
+
+ソース: [package.json#L12](https://github.com/aku11i/phantom/blob/main/package.json#L12)
 
 ```bash
-pnpm build
+# ソースから直接CLIを実行
+pnpm start
+
+# 引数付きで実行
+pnpm start create my-feature
+pnpm start list
+pnpm start exec my-feature "npm test"
 ```
 
-### 4. テスト用のリンク
+### 3. 開発スクリプト
 
-ローカルの変更をグローバルでテストするには：
-
-```bash
-pnpm link --global
-```
-
-これで`phantom`コマンドが開発バージョンを使用するようになります。
+| コマンド | 説明 | 使用ケース |
+|---------|-------------|----------|
+| `pnpm start` | ソースからCLIを実行 | CLIコマンドのテスト |
+| `pnpm build` | プロジェクトをビルド | 配布物の作成 |
+| `pnpm test` | ユニットテストを実行 | 変更の検証 |
+| `pnpm lint` | コード品質をチェック | 問題の発見 |
+| `pnpm fix` | 問題を自動修正 | コードのクリーンアップ |
+| `pnpm typecheck` | 型をチェック | 型エラーの検出 |
+| `pnpm ready` | すべてのチェック | コミット前の検証 |
 
 ## 開発ワークフロー
 
-### 標準的な開発サイクル
-
-1. **機能ブランチを作成**
-   ```bash
-   git checkout -b feature/your-feature
-   ```
-
-2. **変更を加える**
-   - `src/`内のソースファイルを編集
-   - 新しい機能のテストを追加
-   - 必要に応じてドキュメントを更新
-
-3. **チェックを実行**
-   ```bash
-   pnpm ready  # リント、型チェック、テストを実行
-   ```
-
-4. **手動でテスト**
-   ```bash
-   # グローバルにリンクされている場合
-   phantom create test-feature
-   
-   # または直接実行
-   node dist/bin/phantom.js create test-feature
-   ```
-
-5. **変更をコミット**
-   ```bash
-   git add .
-   git commit -m "feat: 新機能を追加"
-   ```
-
-### Phantom開発にPhantomを使用
-
-Phantom自体を開発に使用できます：
+### 1. 機能開発
 
 ```bash
-# まずphantomをグローバルにインストール
-npm install -g @aku11i/phantom
+# 新しいブランチを作成
+git checkout -b feature/new-command
 
-# 機能用のphantomを作成
-phantom create feature/new-command
+# 変更を加える
+code src/cli/handlers/new-command.ts
 
-# phantomで作業
-phantom shell feature/new-command
+# 変更をテスト
+pnpm start new-command
 
-# phantomでテストを実行
-phantom exec feature/new-command pnpm test
-```
-
-## 開発コマンド
-
-### 必須スクリプト
-
-```bash
-# 型チェック
-pnpm typecheck
-
-# リンティング
-pnpm lint
-
-# すべてのテストを実行
+# テストを実行
 pnpm test
 
-# 特定のテストを実行
-pnpm test src/core/worktree/create.test.ts
-
-# プロジェクトをビルド
-pnpm build
-
-# すべてのチェックを実行（コミット前）
+# すべてをチェック
 pnpm ready
 ```
 
-### ウォッチモード開発
-
-継続的な開発のために、ウォッチモードでテストを実行：
+### 2. テスト駆動開発
 
 ```bash
-# ターミナル1: テストをウォッチ
-pnpm test -- --watch
+# 1. 最初にテストを書く
+code src/core/feature/new-feature.test.ts
 
-# ターミナル2: TypeScriptをウォッチ
-pnpm typecheck -- --watch
+# 2. テストを実行（失敗するはず）
+node --test src/core/feature/new-feature.test.ts
 
-# ターミナル3: 変更してテスト
-pnpm build && node dist/bin/phantom.js [command]
+# 3. 機能を実装
+code src/core/feature/new-feature.ts
+
+# 4. テストを再度実行（成功するはず）
+node --test src/core/feature/new-feature.test.ts
+
+# 5. すべてのテストを実行
+pnpm test
+```
+
+### 3. デバッグワークフロー
+
+```bash
+# Node.jsインスペクターで実行
+node --inspect-brk dist/phantom.js create test
+
+# デバッグ付きでテストを実行
+node --inspect --test src/core/worktree/create.test.ts
+
+# VS Codeデバッガーを使用（下記のIDEセットアップを参照）
 ```
 
 ## プロジェクト構造
 
-コードベース構造の理解：
+コードベースのレイアウトを理解する：
 
 ```
-phantom/
-├── src/
-│   ├── bin/          # エントリーポイント
-│   │   └── phantom.ts
-│   ├── cli/          # CLI層
-│   │   ├── handlers/ # コマンド実装
-│   │   ├── output.ts # コンソールフォーマット
-│   │   └── errors.ts # エラーハンドリング
-│   └── core/         # ビジネスロジック
-│       ├── worktree/ # Worktree操作
-│       ├── process/  # プロセス管理
-│       ├── git/      # Git統合
-│       └── types/    # 型定義
-├── dist/             # ビルド出力（git無視）
-├── package.json      # パッケージ設定
-├── tsconfig.json     # TypeScript設定
-└── biome.json       # リンター/フォーマッター設定
+src/
+├── bin/
+│   └── phantom.ts          # エントリーポイント
+├── cli/
+│   ├── handlers/          # コマンド実装
+│   │   ├── create.ts      # Createコマンド
+│   │   ├── delete.ts      # Deleteコマンド
+│   │   └── ...           # その他のコマンド
+│   ├── output.ts         # 出力フォーマット
+│   └── errors.ts         # エラーハンドリング
+└── core/
+    ├── worktree/         # Worktreeロジック
+    ├── git/              # Git操作
+    ├── process/          # プロセス管理
+    └── types/            # 型定義
 ```
 
-## 新機能の追加
+## 一般的な開発タスク
 
-### 1. 新しいコマンドの追加
-
-`phantom status`のような新しいコマンドを追加するには：
+### 新しいコマンドの追加
 
 1. **ハンドラーファイルを作成**
-   ```typescript
-   // src/cli/handlers/status.ts
-   import { output } from "../output.js";
-   import { handleError } from "../errors.js";
-   import { getWorktreeStatus } from "../../core/worktree/status.js";
-   
-   export async function execute(args: { name: string }) {
-     const result = await getWorktreeStatus(args.name);
-     
-     if (!result.ok) {
-       handleError(result.error);
-     }
-     
-     output.info(`ステータス: ${result.value}`);
-   }
-   ```
-
-2. **コアロジックを作成**
-   ```typescript
-   // src/core/worktree/status.ts
-   import { Result } from "../types/result.js";
-   import { gitExecutor } from "../git/executor.js";
-   import { whereWorktree } from "./where.js";
-   
-   export async function getWorktreeStatus(
-     name: string
-   ): Promise<Result<string>> {
-     const pathResult = await whereWorktree(name);
-     if (!pathResult.ok) return pathResult;
-     
-     // 実装
-     return Result.ok("clean");
-   }
-   ```
-
-3. **CLIルーターに追加**
-   ```typescript
-   // src/bin/phantom.ts
-   program
-     .command("status <name>")
-     .description("worktreeのステータスを取得")
-     .action(async (name) => {
-       const { execute } = await import("../cli/handlers/status.js");
-       await execute({ name });
-     });
-   ```
-
-4. **テストを追加**
-   ```typescript
-   // src/cli/handlers/status.test.ts
-   test("statusがクリーンなworktreeを表示する", async () => {
-     // テスト実装
-   });
-   ```
-
-### 2. 既存コマンドの変更
-
-1. **ハンドラーを見つける**: `src/cli/handlers/`で検索
-2. **コアロジックをトレース**: インポートを`src/core/`まで追跡
-3. **テストを更新**: 対応する`.test.ts`ファイルを変更
-4. **チェックを実行**: `pnpm ready`が成功することを確認
-
-## 変更のテスト
-
-### 手動テスト
-
-複雑なシナリオ用のテストスクリプトを作成：
-
-```bash
-#!/bin/bash
-# test-phantom.sh
-
-# セットアップ
-phantom create test-1
-phantom create test-2
-
-# 機能をテスト
-phantom your-new-command test-1
-
-# クリーンアップ
-phantom delete test-1 --force
-phantom delete test-2 --force
-```
-
-### 自動テスト
-
-包括的なテストを書く：
 
 ```typescript
-// ユニットテスト
-test("新機能が正しく動作する", async () => {
-  const result = await newFeature("input");
-  assert.ok(result.ok);
-  assert.equal(result.value, "expected");
-});
+// src/cli/handlers/status.ts
+import { Result } from "../../core/types/result.js";
+import { getWorktreeStatus } from "../../core/worktree/status.js";
+import { output } from "../output.js";
 
-// 統合テスト
-test("新しいコマンドが適切に統合される", async (t) => {
-  // 外部依存関係をモック
-  mock.module("../../core/git/executor", {
-    gitExecutor: mockGitExecutor
-  });
+export async function statusHandler(args: string[]): Promise<void> {
+  const name = args[0];
   
-  // コマンド実行をテスト
-  await execute({ name: "test" });
+  if (!name) {
+    output.error("Usage: phantom status <name>");
+    process.exitCode = 1;
+    return;
+  }
   
-  // 動作を検証
-  assert.ok(mockOutput.success.called);
-});
-```
-
-## デバッグ
-
-### VS Codeデバッグ
-
-1. **起動設定を作成**:
-   ```json
-   // .vscode/launch.json
-   {
-     "version": "0.2.0",
-     "configurations": [
-       {
-         "type": "node",
-         "request": "launch",
-         "name": "Phantomをデバッグ",
-         "program": "${workspaceFolder}/dist/bin/phantom.js",
-         "args": ["create", "test-debug"],
-         "outFiles": ["${workspaceFolder}/dist/**/*.js"],
-         "sourceMaps": true,
-         "preLaunchTask": "npm: build"
-       }
-     ]
-   }
-   ```
-
-2. TypeScriptソースファイルに**ブレークポイントを設定**
-3. **F5を押して**デバッグを開始
-
-### コンソールデバッグ
-
-デバッグ出力を追加：
-
-```typescript
-// 一時的なデバッグ
-console.log("デバッグ:", { name, options });
-
-// または条件付きデバッグを使用
-if (process.env.DEBUG) {
-  console.log("Git引数:", args);
+  const result = await getWorktreeStatus(name);
+  
+  if (!result.ok) {
+    output.error(result.error.message);
+    process.exitCode = 1;
+    return;
+  }
+  
+  output.success(`Status: ${result.value.status}`);
 }
 ```
 
-デバッグフラグ付きで実行：
-```bash
-DEBUG=1 phantom create test-feature
+2. **コアロジックを追加**
+
+```typescript
+// src/core/worktree/status.ts
+import { Result } from "../types/result.js";
+import { GitExecutor } from "../git/executor.js";
+
+export async function getWorktreeStatus(
+  name: string
+): Promise<Result<WorktreeStatus>> {
+  const git = new GitExecutor();
+  
+  // 実装
+  return Result.ok({ status: "clean" });
+}
 ```
+
+3. **コマンドを接続**
+
+```typescript
+// src/bin/phantom.ts
+import { statusHandler } from "../cli/handlers/status.js";
+
+// コマンドスイッチ内
+case "status":
+  await statusHandler(args.slice(1));
+  break;
+```
+
+4. **テストを追加**
+
+```typescript
+// src/core/worktree/status.test.ts
+import { describe, it } from "node:test";
+import assert from "node:assert";
+import { getWorktreeStatus } from "./status.js";
+
+describe("getWorktreeStatus", () => {
+  it("should return clean status", async () => {
+    const result = await getWorktreeStatus("test");
+    assert.strictEqual(result.ok, true);
+  });
+});
+```
+
+### 既存コマンドの変更
+
+1. **現在の動作を理解**
+
+```bash
+# 既存のコードを読む
+code src/cli/handlers/create.ts
+code src/core/worktree/create.ts
+
+# 既存のテストを確認
+code src/core/worktree/create.test.ts
+
+# 現在の実装を実行
+pnpm start create test-phantom
+```
+
+2. **変更を加える**
+
+```typescript
+// createコマンドに新しいオプションを追加
+export async function createHandler(args: string[]): Promise<void> {
+  const [name, branch, customPath] = args;
+  
+  // カスタムパスサポートを追加
+  const result = await createWorktree(name, branch, { customPath });
+  // ...
+}
+```
+
+3. **テストを更新**
+
+```typescript
+it("should support custom path option", async () => {
+  const result = await createWorktree("test", "main", {
+    customPath: "/custom/location"
+  });
+  
+  assert.strictEqual(result.ok, true);
+  if (result.ok) {
+    assert.strictEqual(result.value.path, "/custom/location/test");
+  }
+});
+```
+
+### Git操作での作業
+
+1. **Gitモジュールの理解**
+
+```typescript
+// src/core/git/executor.ts
+import { spawn } from "node:child_process";
+import { Result } from "../types/result.js";
+
+export class GitExecutor {
+  execute(args: string[]): Result<string> {
+    // gitコマンドを実行して出力を返す
+  }
+}
+```
+
+2. **新しいGit操作の追加**
+
+```typescript
+// src/core/git/libs/stash-list.ts
+import { GitExecutor } from "../executor.js";
+import { Result } from "../../types/result.js";
+
+export function listStashes(): Result<string[]> {
+  const git = new GitExecutor();
+  const result = git.execute(["stash", "list"]);
+  
+  if (!result.ok) {
+    return result;
+  }
+  
+  const stashes = result.value
+    .split("\n")
+    .filter(line => line.trim());
+    
+  return Result.ok(stashes);
+}
+```
+
+## ローカルテスト戦略
+
+### 1. 手動テスト
+
+```bash
+# テストリポジトリを作成
+mkdir test-repo && cd test-repo
+git init
+
+# phantomコマンドをテスト
+pnpm start create feature-1
+pnpm start list
+pnpm start exec feature-1 "pwd"
+pnpm start shell feature-1
+pnpm start delete feature-1
+```
+
+### 2. 統合テスト
+
+```bash
+# テストスクリプトを作成
+cat > test-integration.sh << 'EOF'
+#!/bin/bash
+set -e
+
+# セットアップ
+TEMP_DIR=$(mktemp -d)
+cd $TEMP_DIR
+git init
+
+# createをテスト
+node /path/to/phantom/dist/phantom.js create test1
+[ -d ".git/worktrees/test1" ] || exit 1
+
+# listをテスト
+node /path/to/phantom/dist/phantom.js list | grep test1 || exit 1
+
+# クリーンアップ
+cd ..
+rm -rf $TEMP_DIR
+echo "統合テストが成功しました！"
+EOF
+
+chmod +x test-integration.sh
+./test-integration.sh
+```
+
+### 3. パフォーマンステスト
+
+```typescript
+// シンプルなパフォーマンステスト
+console.time("create-worktree");
+await createWorktree("perf-test");
+console.timeEnd("create-worktree");
+
+// メモリ使用量
+const before = process.memoryUsage();
+await operation();
+const after = process.memoryUsage();
+console.log("メモリ差分:", after.heapUsed - before.heapUsed);
+```
+
+## IDEセットアップ
+
+### Visual Studio Code
+
+1. **起動設定**
+
+`.vscode/launch.json`:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug CLI",
+      "skipFiles": ["<node_internals>/**"],
+      "program": "${workspaceFolder}/src/bin/phantom.ts",
+      "args": ["create", "test"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "sourceMaps": true,
+      "runtimeArgs": ["--loader", "tsx"]
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug Current Test",
+      "skipFiles": ["<node_internals>/**"],
+      "program": "${file}",
+      "args": ["--test"],
+      "console": "integratedTerminal"
+    }
+  ]
+}
+```
+
+2. **タスク設定**
+
+`.vscode/tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run Tests",
+      "type": "npm",
+      "script": "test",
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Build",
+      "type": "npm",
+      "script": "build",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    }
+  ]
+}
+```
+
+### デバッグのヒント
+
+1. **ブレークポイントを追加**
+   - 行番号の横のガッターをクリック
+   - コード内で`debugger;`ステートメントを使用
+
+2. **変数を検査**
+   - デバッグ中に変数にホバー
+   - デバッグコンソールで評価を使用
+
+3. **コードをステップ実行**
+   - F10: ステップオーバー
+   - F11: ステップイン
+   - Shift+F11: ステップアウト
+
+## 環境変数
+
+開発に便利：
+
+```bash
+# デバッグ出力を有効化
+DEBUG=phantom:* pnpm start create test
+
+# カスタムphantomディレクトリを使用
+PHANTOM_BASE_DIR=/custom/path pnpm start create test
+
+# Node.jsフラグ
+NODE_OPTIONS="--trace-warnings" pnpm start
+```
+
+## コード品質
+
+### コミット前に
+
+必ず実行：
+
+```bash
+pnpm ready
+```
+
+これは以下を実行します：
+1. コードフォーマット（`pnpm fix`）
+2. 型チェック（`pnpm typecheck`）
+3. ユニットテスト（`pnpm test`）
+
+### 手動チェック
+
+```bash
+# 特定のファイルをチェック
+npx biome check src/cli/handlers/create.ts
+
+# 特定のファイルを修正
+npx biome check --apply src/cli/handlers/create.ts
+
+# 特定のファイルの型チェック
+npx tsc --noEmit src/core/worktree/create.ts
+```
+
+## トラブルシューティング
 
 ### よくある問題
 
 1. **モジュールが見つからないエラー**
-   - `pnpm build`を実行したことを確認
-   - インポートパスを確認（`.js`拡張子を使用）
-
-2. **型エラー**
-   - 詳細なエラーは`pnpm typecheck`を実行
-   - `tsconfig.json`設定を確認
-
-3. **テストの失敗**
-   - 単一テストを実行して分離
-   - モック実装を確認
-   - async/awaitの使用を検証
-
-## コードスタイル
-
-### フォーマット
-
-Phantomは一貫したフォーマットのためにBiomeを使用：
 
 ```bash
-# すべてのファイルをフォーマット
-pnpm lint
+# プロジェクトがビルドされていることを確認
+pnpm build
 
-# 修正なしでフォーマットをチェック
-pnpm lint --check
+# インポートパスを確認（.js拡張子を含める必要があります）
+import { something } from "./module.js";  # ✓
+import { something } from "./module";     # ✗
 ```
 
-### スタイルガイドライン
+2. **型エラー**
 
-1. インデントに**タブを使用**
-2. 文字列に**シングルクォートを使用**
-3. 複数行の配列/オブジェクトに**末尾のカンマを追加**
-4. **行を120文字以下に保つ**
-5. パブリック関数に**明示的な戻り値の型を使用**
+```bash
+# 詳細について型チェックを実行
+pnpm typecheck
 
-例：
+# TypeScriptバージョンを確認
+npx tsc --version
+```
+
+3. **テストの失敗**
+
+```bash
+# デバッグのために単一のテストを実行
+node --test src/core/worktree/create.test.ts
+
+# より多くの出力で実行
+node --test --test-reporter=spec
+```
+
+### デバッグ出力
+
+デバッグロギングを追加：
+
 ```typescript
-export async function createWorktree(
-	name: string,
-	options?: CreateOptions,
-): Promise<Result<string>> {
-	// 実装
+// 一時的なデバッグロギング
+console.log("Debug:", { name, branch, path });
+
+// 条件付きデバッグ
+if (process.env.DEBUG) {
+  console.log("Git args:", args);
 }
+
+// オブジェクトをきれいに出力
+console.log(JSON.stringify(result, null, 2));
 ```
 
-### Gitコミットメッセージ
+## ベストプラクティス
 
-Conventional Commitsに従う：
-
-```
-feat: statusコマンドを追加
-fix: worktree名のスペースを処理
-docs: インストールガイドを更新
-test: エラーケースのテストを追加
-refactor: 検証ロジックを抽出
-chore: 依存関係を更新
-```
-
-## パフォーマンスの考慮事項
-
-### パフォーマンスの測定
+### 1. 型安全性を使用
 
 ```typescript
-// シンプルなタイミング
-console.time("operation");
-const result = await expensiveOperation();
-console.timeEnd("operation");
-
-// またはPerformance APIを使用
-const start = performance.now();
-const result = await operation();
-const duration = performance.now() - start;
-console.log(`操作は${duration}ミリ秒かかりました`);
-```
-
-### 最適化のヒント
-
-1. **Git呼び出しを最小化**: 可能な場合は操作をバッチ処理
-2. **同期操作を避ける**: 全体を通してasync/awaitを使用
-3. **大きな出力をストリーム**: 全体の出力をバッファリングしない
-4. **適切な場合はキャッシュ**: ただし新鮮なデータを優先
-
-## ドキュメント
-
-機能を追加する際に更新するもの：
-
-1. **README.md**: ユーザー向け機能を追加する場合
-2. **Wikiページ**: 詳細なドキュメント用
-3. **JSDocコメント**: パブリックAPI用
-4. **テストの説明**: 明確なテスト名
-
-JSDocの例：
-```typescript
-/**
- * 一致するブランチを持つ新しいphantom worktreeを作成します。
- * 
- * @param name - worktreeとブランチの名前
- * @param options - オプションの作成オプション
- * @returns worktreeパスまたはエラーを含むResult
- * 
- * @example
- * const result = await createWorktree("feature/new");
- * if (result.ok) {
- *   console.log("作成場所:", result.value);
- * }
- */
-export async function createWorktree(
+// 良い: 強い型付け
+function createWorktree(
   name: string,
-  options?: CreateOptions
-): Promise<Result<string>> {
-  // 実装
-}
+  branch?: string
+): Promise<Result<WorktreeInfo>>
+
+// 悪い: Any型
+function createWorktree(name: any, options: any): any
 ```
 
-## 変更の送信
+### 2. パターンに従う
 
-### 送信前
+```typescript
+// エラーにはResultパターンに従う
+return Result.ok(value);
+return Result.error(new Error("Failed"));
 
-1. **すべてのチェックを実行**:
-   ```bash
-   pnpm ready
-   ```
+// 既存のヘルパーを使用
+import { validateWorktreeName } from "./validate.js";
+```
 
-2. **エッジケースを手動でテスト**:
-   - 空の入力
-   - 無効な文字
-   - 並行操作
-   - エラーシナリオ
+### 3. 最初にテストを書く
 
-3. **ドキュメントを更新**:
-   - 関連するWikiページを追加/更新
-   - 必要に応じてREADMEを更新
-   - 複雑なロジックにインラインコメントを追加
+```bash
+# TDDワークフロー
+1. 失敗するテストを書く
+2. 合格するための最小限のコードを書く
+3. リファクタリング
+4. 繰り返し
+```
 
-### プルリクエストの作成
+### 4. シンプルに保つ
 
-1. **ブランチをプッシュ**:
-   ```bash
-   git push origin feature/your-feature
-   ```
+- 過度に設計しない
+- 既存のパターンに従う
+- 不明な場合は質問する
 
-2. 以下を含む**GitHubでPRを作成**:
-   - Conventional Commitsに従った明確なタイトル
-   - 変更の説明
-   - 関連するissueへのリンク
-   - テスト手順
+## 次のステップ
 
-3. **PRテンプレートの例**:
-   ```markdown
-   ## 説明
-   worktreeのステータスを表示する新しい`status`コマンドを追加します。
-   
-   ## 変更内容
-   - statusコマンドハンドラーを追加
-   - コアステータスロジックを実装
-   - 包括的なテストを追加
-   
-   ## テスト方法
-   1. `phantom create test-status`を実行
-   2. worktreeで変更を加える
-   3. `phantom status test-status`を実行
-   4. 出力が正しいステータスを表示することを確認
-   
-   Fixes #123
-   ```
+- 高度なデバッグについては[デバッグガイド](https://github.com/aku11i/phantom/wiki/JA-Development-Guides-Debugging)を読む
+- 規約については[コードスタイル](https://github.com/aku11i/phantom/wiki/JA-Development-Guides-Code-Styles)を確認
+- テストガイドラインについては[テスト戦略](https://github.com/aku11i/phantom/wiki/JA-Testing-Testing-Strategy)をレビュー
 
-## トラブルシューティング
-
-### よくある開発の問題
-
-1. **ビルドエラー**
-   ```bash
-   # クリーンして再ビルド
-   rm -rf dist
-   pnpm build
-   ```
-
-2. **リンクが機能しない**
-   ```bash
-   # アンリンクして再リンク
-   pnpm unlink --global
-   pnpm link --global
-   ```
-
-3. **テストのタイムアウト**
-   ```typescript
-   // 遅い操作のタイムアウトを増やす
-   test("遅い操作", async (t) => {
-     t.timeout(5000); // 5秒
-     await slowOperation();
-   });
-   ```
-
-## リソース
-
-- [Architecture Overview](https://github.com/aku11i/phantom/wiki/Architecture-Overview)
-- [Module Structure](https://github.com/aku11i/phantom/wiki/Module-Structure)
-- [Testing Strategy](https://github.com/aku11i/phantom/wiki/Testing-Strategy)
-- [Code Styles](https://github.com/aku11i/phantom/wiki/Code-Styles)
-
-## まとめ
-
-成功するローカル開発には以下が必要です：
-- アーキテクチャの理解
-- 確立されたパターンに従う
-- 包括的なテストを書く
-- コード品質の維持
-- 変更の文書化
-
-開発ワークフローは、ツールと戦うのではなく機能の構築に集中できるよう、シンプルで効率的に設計されています。
+ハッピーコーディング！ 🚀

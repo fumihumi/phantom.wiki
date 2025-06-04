@@ -1,338 +1,467 @@
 # Unit Testing
 
-This guide covers writing and running unit tests for Phantom, including best practices, patterns, and examples.
-
-## Overview
-
-Unit tests in Phantom focus on testing individual functions and classes in isolation. They form the foundation of our testing pyramid and ensure each component works correctly on its own.
+This guide covers writing and running unit tests for Phantom using Node.js's built-in test runner.
 
 ## Test Framework
 
 ### Node.js Test Runner
 
-Phantom uses Node.js's built-in test runner (Node.js 22+):
+Phantom uses Node.js's native test runner (available in Node.js v22+):
 
 ```typescript
-import { test, describe, it, beforeEach, afterEach, mock } from "node:test";
-import assert from "node:assert/strict";
+import { describe, it, beforeEach, afterEach, mock } from "node:test";
+import assert from "node:assert";
 ```
 
-No external testing framework is needed!
+Key features:
+- Built into Node.js (no dependencies)
+- TypeScript support
+- Native module mocking
+- Async/await support
+- Parallel execution
 
 ## Writing Unit Tests
 
 ### Basic Test Structure
 
 ```typescript
-// src/core/worktree/validate.test.ts
-import { test } from "node:test";
-import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import assert from "node:assert";
 import { validateWorktreeName } from "./validate.js";
 
-test("validateWorktreeName accepts valid names", () => {
-  const result = validateWorktreeName("feature-branch");
-  assert.ok(result.ok);
-  assert.equal(result.value, "feature-branch");
-});
-
-test("validateWorktreeName rejects empty names", () => {
-  const result = validateWorktreeName("");
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /cannot be empty/i);
-});
-```
-
-### Testing with Result Types
-
-Phantom uses Result<T, E> for error handling. Test both paths:
-
-```typescript
-// Success path
-test("operation succeeds with valid input", async () => {
-  const result = await someOperation("valid-input");
-  assert.ok(result.ok);
-  assert.equal(result.value, expectedValue);
-});
-
-// Error path
-test("operation fails with invalid input", async () => {
-  const result = await someOperation("invalid-input");
-  assert.ok(!result.ok);
-  assert.ok(result.error instanceof ExpectedError);
-  assert.match(result.error.message, /expected pattern/);
-});
-```
-
-### Grouping Related Tests
-
-Use `describe` blocks for organization:
-
-```typescript
-describe("GitExecutor", () => {
-  test("exec returns stdout on success", async () => {
-    // Test implementation
+describe("validateWorktreeName", () => {
+  it("should accept valid names", () => {
+    const result = validateWorktreeName("feature-123");
+    assert.strictEqual(result.ok, true);
   });
-  
-  test("exec returns error on non-zero exit", async () => {
-    // Test implementation
+
+  it("should reject empty names", () => {
+    const result = validateWorktreeName("");
+    assert.strictEqual(result.ok, false);
   });
-  
-  describe("error handling", () => {
-    test("handles ENOENT error", async () => {
-      // Test implementation
-    });
-    
-    test("handles permission denied", async () => {
-      // Test implementation
-    });
-  });
-});
-```
-
-## Mocking Strategies
-
-### Module Mocking
-
-Mock entire modules to isolate dependencies:
-
-```typescript
-// Mock the git executor module
-mock.module("../git/executor", {
-  namedExports: {
-    gitExecutor: {
-      exec: async (args: string[]) => {
-        // Return mock responses based on arguments
-        if (args[0] === "status") {
-          return Result.ok("On branch main");
-        }
-        return Result.err(new Error("Unknown command"));
-      },
-      execLines: async (args: string[]) => {
-        return Result.ok(["line1", "line2"]);
-      }
-    }
-  }
-});
-
-// Now import and test the module that uses gitExecutor
-import { createWorktree } from "./create.js";
-
-test("createWorktree uses git executor", async () => {
-  const result = await createWorktree("test-branch");
-  assert.ok(result.ok);
-});
-```
-
-### Function Mocking
-
-Mock individual functions within a test:
-
-```typescript
-test("handles spawn error", async (t) => {
-  // Create a mock function
-  const mockSpawn = t.mock.fn(() => {
-    throw new Error("spawn failed");
-  });
-  
-  // Replace the real function
-  t.mock.method(childProcess, "spawn", mockSpawn);
-  
-  // Test the behavior
-  const result = await spawnProcess("cmd", []);
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /spawn failed/);
-  
-  // Verify the mock was called
-  assert.equal(mockSpawn.mock.calls.length, 1);
-});
-```
-
-### Mock Implementations
-
-Create realistic mock implementations:
-
-```typescript
-class MockGitExecutor {
-  private branches = new Set(["main", "develop"]);
-  
-  async exec(args: string[]): Promise<Result<string>> {
-    if (args[0] === "branch" && args[1] === "--list") {
-      const branches = Array.from(this.branches).join("\n");
-      return Result.ok(branches);
-    }
-    
-    if (args[0] === "checkout" && args[1] === "-b") {
-      const branchName = args[2];
-      if (this.branches.has(branchName)) {
-        return Result.err(new Error(`Branch ${branchName} already exists`));
-      }
-      this.branches.add(branchName);
-      return Result.ok(`Switched to new branch '${branchName}'`);
-    }
-    
-    return Result.err(new Error("Unknown git command"));
-  }
-}
-```
-
-## Testing Patterns
-
-### Testing Pure Functions
-
-Pure functions are easiest to test:
-
-```typescript
-// src/core/worktree/validate.test.ts
-test("sanitizeBranchName removes special characters", () => {
-  assert.equal(sanitizeBranchName("feature/new"), "feature-new");
-  assert.equal(sanitizeBranchName("fix//bug"), "fix--bug");
-  assert.equal(sanitizeBranchName("/leading"), "-leading");
-});
-
-test("isValidGitBranchName detects invalid names", () => {
-  assert.ok(isValidGitBranchName("feature-123"));
-  assert.ok(isValidGitBranchName("fix/bug-456"));
-  assert.ok(!isValidGitBranchName(""));
-  assert.ok(!isValidGitBranchName(".hidden"));
-  assert.ok(!isValidGitBranchName("name with spaces"));
 });
 ```
 
 ### Testing Async Functions
 
-Always use async/await for async tests:
-
 ```typescript
-test("async operation completes successfully", async () => {
-  const result = await performAsyncOperation();
-  assert.ok(result.ok);
-  assert.equal(result.value, "expected");
-});
+import { describe, it } from "node:test";
+import assert from "node:assert";
 
-test("async operation handles errors", async () => {
-  const result = await performFailingOperation();
-  assert.ok(!result.ok);
-  assert.ok(result.error instanceof TimeoutError);
-});
-```
-
-### Testing Error Conditions
-
-Test all error paths:
-
-```typescript
-describe("error handling", () => {
-  test("handles missing required parameter", () => {
-    const result = validateInput(undefined);
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "MISSING_PARAMETER");
+describe("async operations", () => {
+  it("should handle async operations", async () => {
+    const result = await asyncOperation();
+    assert.strictEqual(result.ok, true);
   });
-  
-  test("handles invalid format", () => {
-    const result = validateInput("invalid@format");
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "INVALID_FORMAT");
-  });
-  
-  test("handles out of range values", () => {
-    const result = validateInput(-1);
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "OUT_OF_RANGE");
+
+  it("should handle async errors", async () => {
+    const result = await failingAsyncOperation();
+    assert.strictEqual(result.ok, false);
+    if (!result.ok) {
+      assert.match(result.error.message, /expected error/);
+    }
   });
 });
 ```
 
-### Testing State Changes
-
-For classes with state, test state transitions:
+### Using Hooks
 
 ```typescript
 describe("WorktreeManager", () => {
   let manager: WorktreeManager;
+  let mockGit: MockGitExecutor;
+
+  beforeEach(() => {
+    mockGit = createMockGitExecutor();
+    manager = new WorktreeManager(mockGit);
+  });
+
+  afterEach(() => {
+    mock.reset();
+  });
+
+  it("should initialize correctly", () => {
+    assert(manager instanceof WorktreeManager);
+  });
+});
+```
+
+## Module Mocking
+
+### Basic Module Mock
+
+Source: [src/core/worktree/create.test.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/create.test.ts)
+
+```typescript
+import { mock } from "node:test";
+
+// Mock the fs module
+mock.module("node:fs/promises", {
+  namedExports: {
+    access: mock.fn(() => Promise.reject(new Error("ENOENT"))),
+    mkdir: mock.fn(() => Promise.resolve()),
+    readFile: mock.fn(() => Promise.resolve("content"))
+  }
+});
+
+// Mock a custom module
+mock.module("../git/executor.js", {
+  namedExports: {
+    GitExecutor: mock.fn(() => ({
+      execute: mock.fn(() => Result.ok("success"))
+    }))
+  }
+});
+```
+
+### Advanced Mocking Patterns
+
+#### Dynamic Mock Responses
+
+```typescript
+const mockGitExecute = mock.fn((args: string[]) => {
+  const command = args.join(" ");
+  
+  switch (command) {
+    case "worktree list --porcelain":
+      return Result.ok("worktree /main\nHEAD abc123");
+    case "rev-parse --show-toplevel":
+      return Result.ok("/path/to/repo");
+    case "branch --show-current":
+      return Result.ok("main");
+    default:
+      return Result.error(new Error(`Unknown command: ${command}`));
+  }
+});
+
+mock.module("../git/executor.js", {
+  namedExports: {
+    GitExecutor: mock.fn(() => ({
+      execute: mockGitExecute
+    }))
+  }
+});
+```
+
+#### Mocking with State
+
+```typescript
+describe("stateful operations", () => {
+  let callCount = 0;
+  
+  const mockWithState = mock.fn(() => {
+    callCount++;
+    if (callCount === 1) {
+      return Result.error(new Error("First call fails"));
+    }
+    return Result.ok("Success on retry");
+  });
+
+  beforeEach(() => {
+    callCount = 0;
+  });
+});
+```
+
+## Testing Patterns
+
+### Testing Result Types
+
+Source: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+
+```typescript
+describe("Result type operations", () => {
+  it("should handle ok results", () => {
+    const result = functionReturningResult();
+    
+    assert.strictEqual(result.ok, true);
+    if (result.ok) {
+      assert.strictEqual(result.value, expectedValue);
+    }
+  });
+
+  it("should handle error results", () => {
+    const result = functionThatFails();
+    
+    assert.strictEqual(result.ok, false);
+    if (!result.ok) {
+      assert(result.error instanceof Error);
+      assert.match(result.error.message, /expected pattern/);
+    }
+  });
+});
+```
+
+### Testing Error Scenarios
+
+```typescript
+describe("error handling", () => {
+  it("should handle validation errors", async () => {
+    const result = await createWorktree("../invalid-name");
+    
+    assert.strictEqual(result.ok, false);
+    if (!result.ok) {
+      assert.match(result.error.message, /invalid.*name/i);
+    }
+  });
+
+  it("should handle git command failures", async () => {
+    mockGit.execute.mockReturnValue(
+      Result.error(new Error("fatal: worktree already exists"))
+    );
+    
+    const result = await createWorktree("duplicate");
+    assert.strictEqual(result.ok, false);
+  });
+
+  it("should handle file system errors", async () => {
+    mockFs.mkdir.mockRejectedValue(
+      new Error("EACCES: permission denied")
+    );
+    
+    const result = await createWorktree("no-permission");
+    assert.strictEqual(result.ok, false);
+  });
+});
+```
+
+### Testing Command Handlers
+
+Example from a handler test:
+
+```typescript
+describe("CreateHandler", () => {
+  let handler: CreateHandler;
+  let mockOutput: MockOutput;
   
   beforeEach(() => {
-    manager = new WorktreeManager();
+    mockOutput = createMockOutput();
+    handler = new CreateHandler(mockOutput);
   });
-  
-  test("starts with empty worktree list", () => {
-    assert.equal(manager.count(), 0);
+
+  it("should create worktree and display success", async () => {
+    await handler.execute({ name: "feature", branch: "main" });
+    
+    // Verify core operation was called
+    assert.strictEqual(mockCore.createWorktree.mock.calls.length, 1);
+    
+    // Verify output was formatted
+    assert.strictEqual(mockOutput.success.mock.calls.length, 1);
+    assert.match(
+      mockOutput.success.mock.calls[0].arguments[0],
+      /Created phantom 'feature'/
+    );
   });
-  
-  test("adds worktree to list", () => {
-    manager.add("feature-1");
-    assert.equal(manager.count(), 1);
-    assert.ok(manager.has("feature-1"));
-  });
-  
-  test("prevents duplicate worktrees", () => {
-    manager.add("feature-1");
-    const result = manager.add("feature-1");
-    assert.ok(!result.ok);
-    assert.equal(manager.count(), 1);
+
+  it("should display error on failure", async () => {
+    mockCore.createWorktree.mockReturnValue(
+      Result.error(new Error("Creation failed"))
+    );
+    
+    await handler.execute({ name: "feature" });
+    
+    assert.strictEqual(mockOutput.error.mock.calls.length, 1);
+    assert.strictEqual(process.exitCode, 1);
   });
 });
 ```
 
 ## Test Organization
 
-### File Naming
+### Describe Blocks
 
-- Test files mirror source files: `module.ts` → `module.test.ts`
-- Keep tests next to source code for easy discovery
-- Use `.test.ts` suffix consistently
-
-### Test Naming
-
-Use descriptive test names that explain the behavior:
+Organize tests hierarchically:
 
 ```typescript
-// Good test names
-test("returns error when branch name contains spaces", () => {});
-test("creates worktree in phantom directory", () => {});
-test("preserves environment variables in spawned shell", () => {});
-
-// Poor test names
-test("test1", () => {});
-test("error case", () => {});
-test("works", () => {});
-```
-
-### Test Data
-
-Extract test data to constants:
-
-```typescript
-const VALID_BRANCH_NAMES = [
-  "feature-123",
-  "fix/bug-456",
-  "release-1.0.0",
-  "user/john/experiment"
-];
-
-const INVALID_BRANCH_NAMES = [
-  "",                    // empty
-  " ",                   // whitespace
-  "name with spaces",    // spaces
-  ".hidden",            // starts with dot
-  "name\nwith\nnewline" // contains newline
-];
-
-describe("branch name validation", () => {
-  VALID_BRANCH_NAMES.forEach(name => {
-    test(`accepts valid name: ${name}`, () => {
-      assert.ok(isValidGitBranchName(name));
+describe("Git Module", () => {
+  describe("GitExecutor", () => {
+    describe("execute method", () => {
+      it("should execute git commands", () => {
+        // Test
+      });
+      
+      it("should handle command errors", () => {
+        // Test
+      });
     });
-  });
-  
-  INVALID_BRANCH_NAMES.forEach(name => {
-    test(`rejects invalid name: ${JSON.stringify(name)}`, () => {
-      assert.ok(!isValidGitBranchName(name));
+    
+    describe("executeJson method", () => {
+      it("should parse JSON output", () => {
+        // Test
+      });
     });
   });
 });
 ```
 
-## Running Unit Tests
+### Test Naming
+
+Use descriptive test names:
+
+```typescript
+// Good test names
+it("should create worktree with specified branch")
+it("should return error when worktree name contains path separator")
+it("should cleanup resources when creation fails")
+
+// Poor test names
+it("should work")
+it("test create")
+it("error case")
+```
+
+## Assertions
+
+### Common Assertions
+
+```typescript
+// Equality assertions
+assert.strictEqual(actual, expected);
+assert.deepStrictEqual(actualObject, expectedObject);
+
+// Boolean assertions
+assert(condition);
+assert.ok(value);
+
+// Error assertions
+assert.throws(() => {
+  throwingFunction();
+}, /expected error message/);
+
+// Async error assertions
+await assert.rejects(
+  async () => await failingAsyncFunction(),
+  { message: /expected error/ }
+);
+
+// Pattern matching
+assert.match(string, /pattern/);
+assert.doesNotMatch(string, /pattern/);
+```
+
+### Custom Assertions
+
+```typescript
+// Type assertion helper
+function assertOk<T>(
+  result: Result<T>
+): asserts result is { ok: true; value: T } {
+  assert.strictEqual(result.ok, true, "Expected successful result");
+}
+
+// Usage
+const result = await operation();
+assertOk(result);
+// TypeScript now knows result.value is available
+console.log(result.value);
+```
+
+## Mock Verification
+
+### Verifying Mock Calls
+
+```typescript
+it("should call git with correct arguments", async () => {
+  await createWorktree("feature", "develop");
+  
+  // Verify number of calls
+  assert.strictEqual(mockGit.execute.mock.calls.length, 2);
+  
+  // Verify first call arguments
+  assert.deepStrictEqual(
+    mockGit.execute.mock.calls[0].arguments,
+    [["rev-parse", "--show-toplevel"]]
+  );
+  
+  // Verify second call arguments
+  assert.deepStrictEqual(
+    mockGit.execute.mock.calls[1].arguments,
+    [["worktree", "add", "--detach", "/tmp/phantom/repo/feature", "develop"]]
+  );
+});
+```
+
+### Verifying Mock State
+
+```typescript
+it("should not create directory if validation fails", async () => {
+  const result = await createWorktree("invalid/name");
+  
+  // Should not reach file system operations
+  assert.strictEqual(mockFs.mkdir.mock.calls.length, 0);
+  assert.strictEqual(mockGit.execute.mock.calls.length, 0);
+});
+```
+
+## Test Data and Fixtures
+
+### Creating Test Fixtures
+
+```typescript
+const testFixtures = {
+  worktrees: {
+    main: {
+      name: "main",
+      path: "/repo",
+      branch: "main",
+      isMain: true
+    },
+    feature: {
+      name: "feature",
+      path: "/tmp/phantom/repo/feature",
+      branch: "feature/new-ui",
+      isMain: false
+    }
+  },
+  
+  gitOutput: {
+    worktreeList: `worktree /repo
+HEAD abc123
+branch refs/heads/main
+
+worktree /tmp/phantom/repo/feature
+HEAD def456
+branch refs/heads/feature/new-ui`
+  },
+  
+  invalidNames: ["", ".", "..", "../escape", "with/slash", "with space"]
+};
+```
+
+### Using Test Builders
+
+```typescript
+class WorktreeBuilder {
+  private worktree: Partial<WorktreeInfo> = {};
+  
+  withName(name: string): this {
+    this.worktree.name = name;
+    return this;
+  }
+  
+  withBranch(branch: string): this {
+    this.worktree.branch = branch;
+    return this;
+  }
+  
+  build(): WorktreeInfo {
+    return {
+      name: this.worktree.name || "test",
+      branch: this.worktree.branch || "main",
+      path: `/tmp/phantom/repo/${this.worktree.name || "test"}`,
+      isMain: false
+    };
+  }
+}
+
+// Usage in tests
+const worktree = new WorktreeBuilder()
+  .withName("feature")
+  .withBranch("develop")
+  .build();
+```
+
+## Running Tests
 
 ### Command Line
 
@@ -341,263 +470,119 @@ describe("branch name validation", () => {
 pnpm test
 
 # Run specific test file
-pnpm test src/core/worktree/validate.test.ts
+node --test src/core/worktree/create.test.ts
 
 # Run tests matching pattern
-pnpm test -- --test-name-pattern="validate"
+node --test --test-name-pattern="validation"
 
-# Run tests in watch mode
-pnpm test -- --watch
+# Run with watch mode
+node --test --watch
 
-# Run with verbose output
-pnpm test -- --test-reporter=spec
+# Run with coverage
+node --test --experimental-test-coverage
 ```
 
-### VS Code Integration
+### IDE Integration
 
-Configure VS Code to run tests:
+#### VS Code
 
-```json
-// .vscode/tasks.json
-{
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "Run Current Test File",
-      "type": "npm",
-      "script": "test",
-      "args": ["${file}"],
-      "problemMatcher": [],
-      "group": {
-        "kind": "test",
-        "isDefault": true
-      }
-    }
-  ]
-}
-```
-
-### Debugging Tests
-
-Debug tests in VS Code:
+Add to `.vscode/launch.json`:
 
 ```json
-// .vscode/launch.json
 {
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "Debug Current Test",
-      "program": "${workspaceFolder}/node_modules/.bin/tsx",
-      "args": [
-        "--test",
-        "${file}"
-      ],
-      "console": "integratedTerminal",
-      "skipFiles": ["<node_internals>/**"]
-    }
-  ]
+  "type": "node",
+  "request": "launch",
+  "name": "Run Current Test File",
+  "program": "${file}",
+  "args": ["--test"],
+  "console": "integratedTerminal",
+  "skipFiles": ["<node_internals>/**"]
 }
 ```
 
 ## Best Practices
 
-### 1. Keep Tests Simple
+### 1. Test Independence
 
-Each test should verify one behavior:
+Each test should be independent:
 
 ```typescript
-// Good: Single responsibility
-test("rejects names starting with dot", () => {
-  const result = validateWorktreeName(".hidden");
-  assert.ok(!result.ok);
+// Good: Independent test
+it("should create worktree", async () => {
+  const result = await createWorktree("feature");
+  assert.strictEqual(result.ok, true);
 });
 
-// Bad: Testing multiple things
-test("validates names", () => {
-  assert.ok(validateWorktreeName("valid").ok);
-  assert.ok(!validateWorktreeName(".hidden").ok);
-  assert.ok(!validateWorktreeName("").ok);
-  assert.ok(!validateWorktreeName("with/slash").ok);
+// Bad: Dependent on previous test
+it("should list created worktree", async () => {
+  // Assumes previous test created "feature"
+  const result = await listWorktrees();
+  assert(result.value.some(w => w.name === "feature"));
 });
 ```
 
-### 2. Use Descriptive Assertions
+### 2. Clear Test Structure
 
-Make failures clear:
-
-```typescript
-// Good: Clear failure message
-assert.equal(result.value, "expected", "Result should match expected value");
-assert.match(error.message, /not found/, "Error should indicate file not found");
-
-// Better: Custom assertion messages
-if (!result.ok) {
-  assert.fail(`Expected success but got error: ${result.error.message}`);
-}
-```
-
-### 3. Avoid Test Interdependence
-
-Tests should run in any order:
+Follow Arrange-Act-Assert pattern:
 
 ```typescript
-// Bad: Depends on previous test
-let sharedState: string;
-
-test("first test", () => {
-  sharedState = "value";
-});
-
-test("second test", () => {
-  assert.equal(sharedState, "value"); // Fails if run alone!
-});
-
-// Good: Independent tests
-test("first test", () => {
-  const state = createState();
-  assert.ok(state.isValid());
-});
-
-test("second test", () => {
-  const state = createState();
-  state.modify();
-  assert.ok(state.isModified());
-});
-```
-
-### 4. Mock External Dependencies
-
-Always mock external systems:
-
-```typescript
-// Mock file system operations
-mock.module("node:fs/promises", {
-  readFile: async (path: string) => {
-    if (path === "/test/file.txt") {
-      return "test content";
+it("should handle missing branch", async () => {
+  // Arrange
+  mockGit.execute.mockImplementation((args) => {
+    if (args.includes("rev-parse")) {
+      return Result.error(new Error("unknown revision"));
     }
-    throw new Error("File not found");
-  },
-  writeFile: async () => {
-    // Simulate successful write
-  }
-});
-
-// Mock child process spawning
-mock.module("node:child_process", {
-  spawn: (command: string, args: string[]) => {
-    return {
-      stdout: { on: () => {} },
-      stderr: { on: () => {} },
-      on: (event: string, callback: Function) => {
-        if (event === "close") {
-          callback(0); // Simulate success
-        }
-      }
-    };
-  }
-});
-```
-
-### 5. Test Edge Cases
-
-Don't forget boundary conditions:
-
-```typescript
-describe("array processing", () => {
-  test("handles empty array", () => {
-    const result = processArray([]);
-    assert.deepEqual(result, []);
+    return Result.ok("");
   });
   
-  test("handles single element", () => {
-    const result = processArray([1]);
-    assert.deepEqual(result, [1]);
-  });
+  // Act
+  const result = await createWorktree("feature", "non-existent");
   
-  test("handles null elements", () => {
-    const result = processArray([1, null, 3]);
-    assert.deepEqual(result, [1, 3]);
-  });
+  // Assert
+  assert.strictEqual(result.ok, false);
+  assert.match(result.error.message, /branch.*not.*found/i);
+});
+```
+
+### 3. Meaningful Test Data
+
+Use realistic test data:
+
+```typescript
+// Good: Realistic data
+const testBranch = "feature/user-authentication";
+const testPath = "/home/user/projects/myapp";
+
+// Bad: Meaningless data
+const testBranch = "foo";
+const testPath = "/test";
+```
+
+### 4. Error Message Testing
+
+Test error messages for debugging:
+
+```typescript
+it("should provide helpful error message", async () => {
+  const result = await createWorktree("my/feature");
   
-  test("handles very large arrays", () => {
-    const largeArray = Array(10000).fill(1);
-    const result = processArray(largeArray);
-    assert.equal(result.length, 10000);
-  });
-});
-```
-
-## Common Pitfalls
-
-### 1. Testing Implementation Details
-
-Test behavior, not implementation:
-
-```typescript
-// Bad: Tests implementation
-test("uses forEach to iterate", () => {
-  const spy = mock.method(Array.prototype, "forEach");
-  processItems([1, 2, 3]);
-  assert.ok(spy.mock.calls.length > 0);
-});
-
-// Good: Tests behavior
-test("processes all items", () => {
-  const result = processItems([1, 2, 3]);
-  assert.deepEqual(result, [2, 4, 6]);
-});
-```
-
-### 2. Incomplete Mocking
-
-Ensure mocks cover all used methods:
-
-```typescript
-// Bad: Incomplete mock
-mock.module("../git/executor", {
-  gitExecutor: {
-    exec: async () => Result.ok("") // Missing execLines!
+  assert.strictEqual(result.ok, false);
+  if (!result.ok) {
+    // Verify error message helps user
+    assert.match(result.error.message, /cannot contain/);
+    assert.match(result.error.message, /slash/);
   }
-});
-
-// Good: Complete mock
-mock.module("../git/executor", {
-  gitExecutor: {
-    exec: async () => Result.ok(""),
-    execLines: async () => Result.ok([])
-  }
-});
-```
-
-### 3. Forgetting Async
-
-Always await async operations:
-
-```typescript
-// Bad: Missing await
-test("async test", () => {
-  const result = asyncOperation(); // Returns Promise!
-  assert.ok(result.ok); // Always fails
-});
-
-// Good: Proper async handling
-test("async test", async () => {
-  const result = await asyncOperation();
-  assert.ok(result.ok);
 });
 ```
 
 ## Summary
 
-Unit testing in Phantom focuses on:
-- **Isolation**: Test components independently
-- **Clarity**: Clear test names and assertions
-- **Coverage**: Test all code paths
-- **Speed**: Fast feedback for developers
-- **Maintainability**: Tests that evolve with code
+Unit testing in Phantom:
 
-Following these patterns and practices ensures a robust test suite that catches bugs early and documents the expected behavior of each component.
+1. **Native Tools** - Uses Node.js built-in test runner
+2. **Mock Everything** - Isolate units under test
+3. **Test Behavior** - Focus on outcomes, not implementation
+4. **Clear Structure** - Organized, readable tests
+5. **Fast Execution** - Milliseconds per test
+
+Following these patterns ensures reliable, maintainable tests that give confidence in code correctness.

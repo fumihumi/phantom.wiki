@@ -1,229 +1,290 @@
-# クイックスタート
+# クイックスタートガイド
 
-5分でPhantomを実行しましょう！このガイドでは、インストールと基本的な使用方法について説明します。
+[English](./Getting-Started-Quick-Start.md) | **日本語**
+
+Phantomを5分で起動して実行しましょう！このガイドではインストールと基本的な使用方法を説明します。
 
 ## インストール
 
-### オプション1: npmからインストール（推奨）
+### グローバルインストール（推奨）
 
 ```bash
+# npmを使用
 npm install -g @aku11i/phantom
-```
 
-またはpnpmを使用：
-
-```bash
+# pnpmを使用
 pnpm add -g @aku11i/phantom
+
+# インストールの確認
+phantom --version
 ```
 
-### オプション2: ソースからインストール
+### 必要条件
 
-```bash
-git clone https://github.com/aku11i/phantom.git
-cd phantom
-pnpm install
-pnpm build
-pnpm link --global
-```
-
-### インストールの確認
-
-```bash
-phantom version
-```
-
-バージョン情報が表示されるはずです。
+- Node.js v22.0.0以上
+- Git（worktreeサポート付き）
 
 ## 基本的な使用方法
 
-### 1. 新しい機能ブランチを作成
+### 最初のPhantomを作成
 
-従来のGitワークフロー：
-```bash
-# 従来のアプローチ（面倒）
-git worktree add -b feature/new-feature ../project-feature/new-feature
-cd ../project-feature/new-feature
-```
-
-Phantomを使用：
-```bash
-phantom create feature/new-feature
-```
-
-一つのコマンドで新しいワークツリーとブランチを作成します！
-
-### 2. ワークツリーでシェルを開く
+「phantom」はGit worktreeのことで、リポジトリにリンクされた独立した作業ディレクトリです。
 
 ```bash
-phantom shell feature/new-feature
+# 任意のGitリポジトリに移動
+cd your-git-repo
+
+# 現在のブランチからphantomを作成
+phantom create my-feature
+
+# 特定のブランチからphantomを作成
+phantom create bugfix-123 origin/production
 ```
 
-または作成してすぐにシェルを開く：
-```bash
-phantom create feature/new-feature --shell
-```
+### Phantomの操作
 
-### 3. すべてのワークツリーをリスト表示
+#### すべてのPhantomをリスト表示
 
 ```bash
 phantom list
+
+# 出力例:
+# NAME           BRANCH              PATH
+# my-feature     feature/new-ui      /var/tmp/phantom/repo/my-feature
+# bugfix-123     fix/critical-bug    /var/tmp/phantom/repo/bugfix-123
 ```
 
-出力例：
-```
-feature/new-feature → /path/to/repo/.git/phantom/worktrees/feature-new-feature
-  • fix/bug-123     → /path/to/repo/.git/phantom/worktrees/fix-bug-123
-  main              → /path/to/repo
-```
-
-### 4. ワークツリーでコマンドを実行
-
-ディレクトリを変更せずにコマンドを実行：
-```bash
-phantom exec feature/new-feature npm test
-phantom exec feature/new-feature git status
-```
-
-### 5. ワークツリーのパスを取得
-
-スクリプティングやツール統合に便利：
-```bash
-cd $(phantom where feature/new-feature)
-```
-
-### 6. ワークツリーを削除
+#### Phantom内でコマンドを実行
 
 ```bash
-phantom delete feature/new-feature
+# phantom内で任意のコマンドを実行
+phantom exec my-feature npm test
+phantom exec my-feature git status
+
+# 複数のコマンドを実行
+phantom exec my-feature "npm install && npm test"
 ```
 
-コミットされていない変更がある場合の強制削除：
+#### インタラクティブシェル
+
 ```bash
-phantom delete feature/new-feature --force
+# phantom内でインタラクティブシェルを開始
+phantom shell my-feature
+
+# phantom のディレクトリに移動済み
+# 通常通りコマンドを実行
+npm install
+npm test
+git commit -m "Add feature"
+
+# 完了したら終了
+exit
 ```
 
-## 一般的なワークフロー
-
-### 並行開発
-
-複数の機能を同時に作業：
+#### Phantomの場所を取得
 
 ```bash
-# 機能ブランチを作成
-phantom create feature/auth --shell
-# 認証機能の作業...
+# phantomへのパスを表示
+phantom where my-feature
+# 出力: /var/tmp/phantom/repo/my-feature
 
-# 別の機能に切り替え
-phantom create feature/api --shell
-# API機能の作業...
-
-# クイックステータスチェック
-phantom exec feature/auth git status
-phantom exec feature/api npm test
+# スクリプトで使用
+cd $(phantom where my-feature)
 ```
 
-### 緊急ホットフィックス
-
-現在の作業を中断せずに緊急修正を処理：
+#### Phantomを削除
 
 ```bash
-# 機能開発中...
-# 緊急バグが報告された！
+# phantom（worktree）を削除
+phantom delete my-feature
 
-phantom create hotfix/critical-bug --shell
-# バグを修正...
-git commit -m "重要なバグを修正"
-git push
-
-# 機能作業に戻る
-phantom shell feature/current-work
+# これはworktreeを削除しますが、ブランチは保持されます
 ```
 
-### コードレビュー
+## 実際の使用例
 
-作業ディレクトリに影響を与えずにPRをレビュー：
+### 例1: 機能開発
 
 ```bash
-# 既存のPRブランチにアタッチ
-phantom attach origin/pr/123 
-phantom shell pr-123
+# 新機能用のphantomを作成
+phantom create new-dashboard
 
-# または直接コマンドを実行
-phantom exec pr-123 npm test
-phantom exec pr-123 npm run lint
+# phantomに入る
+phantom shell new-dashboard
+
+# phantomシェル内で:
+git checkout -b feature/dashboard
+npm install
+npm run dev
+# 変更、テスト、コミット...
+exit
+
+# メインworktreeに戻り、他の作業を続ける
 ```
 
-## シェル統合
+### 例2: クイックバグ修正
 
-### 環境変数
-
-任意のphantomシェルで：
-- `PHANTOM=1` - phantomシェルにいることを示す
-- `PHANTOM_NAME` - 現在のワークツリー名
-- `PHANTOM_PATH` - ワークツリーへの絶対パス
-
-スクリプトでの使用例：
 ```bash
-if [ -n "$PHANTOM" ]; then
-  echo "phantomで作業中: $PHANTOM_NAME"
+# プロダクションブランチからphantomを作成
+phantom create hotfix origin/production
+
+# 修正を実行
+phantom exec hotfix "git checkout -b hotfix/security-patch"
+phantom exec hotfix "npm test"
+
+# 変更を確認
+phantom shell hotfix
+git diff
+git commit -m "Fix security vulnerability"
+git push origin hotfix/security-patch
+exit
+
+# クリーンアップ
+phantom delete hotfix
+```
+
+### 例3: コードレビュー
+
+```bash
+# 同僚のPRをレビュー
+phantom create review-pr-42 origin/feature/new-api
+
+# テストを実行してコードをチェック
+phantom exec review-pr-42 npm test
+phantom exec review-pr-42 npm run lint
+
+# インタラクティブに探索
+phantom shell review-pr-42
+```
+
+### 例4: 並行開発
+
+```bash
+# 複数の機能を同時に作業
+phantom create feature-a
+phantom create feature-b
+phantom create feature-c
+
+# 並行してテストを実行
+phantom exec feature-a npm test &
+phantom exec feature-b npm test &
+phantom exec feature-c npm test &
+wait
+
+# すべてのステータスを確認
+phantom list
+```
+
+## コマンドリファレンス
+
+| コマンド | 説明 | 例 |
+|---------|-------------|---------|
+| `create` | 新しいphantomを作成 | `phantom create <name> [branch]` |
+| `delete` | phantomを削除 | `phantom delete <name>` |
+| `list` | すべてのphantomをリスト表示 | `phantom list` |
+| `exec` | phantom内でコマンドを実行 | `phantom exec <name> <command>` |
+| `shell` | phantomシェルに入る | `phantom shell <name>` |
+| `where` | phantomのパスを取得 | `phantom where <name>` |
+| `--version` | バージョンを表示 | `phantom --version` |
+| `--help` | ヘルプを表示 | `phantom --help` |
+
+## ヒントとベストプラクティス
+
+### 1. 命名規則
+
+phantomには説明的な名前を使用：
+- フィーチャーブランチ: `feature-login`、`feature-dashboard`
+- バグ修正: `fix-memory-leak`、`bugfix-123`
+- レビュー: `review-pr-42`、`review-api-changes`
+
+### 2. 定期的なクリーンアップ
+
+```bash
+# phantomをリスト表示してクリーンアップできるものを確認
+phantom list
+
+# 完了したphantomを削除
+phantom delete old-feature
+```
+
+### 3. Gitワークフローでの使用
+
+```bash
+# 各PRレビュー用にphantomを作成
+phantom create pr-$(git rev-parse --short HEAD)
+
+# 各アクティブチケット用にphantomを作成
+phantom create ticket-JIRA-123
+```
+
+### 4. スクリプティング
+
+```bash
+# スクリプトで使用
+PHANTOM_PATH=$(phantom where my-feature)
+if [ -d "$PHANTOM_PATH" ]; then
+    cd "$PHANTOM_PATH"
+    npm test
 fi
 ```
 
-### tmux統合
+## 一般的な使用ケース
 
-ワークツリーごとにtmuxセッションを作成：
+### 複数の開発サーバーの実行
+
 ```bash
-phantom create feature/new --exec "tmux new-session -d -s feature-new"
-tmux attach -t feature-new
+# 異なるバージョンを同時に起動
+phantom exec v1 "npm run dev -- --port 3001" &
+phantom exec v2 "npm run dev -- --port 3002" &
+phantom exec v3 "npm run dev -- --port 3003" &
 ```
 
-### VS Code統合
+### AIエージェント開発
 
-ワークツリーでVS Codeを開く：
+複数のAIコーディングセッションの実行に最適：
+
 ```bash
-phantom exec feature/new code .
+# AIエージェント用の隔離環境を作成
+phantom create ai-agent-1
+phantom create ai-agent-2
+
+# 各エージェントは独自のphantomで作業
+# 並行セッション間での競合や混乱なし
 ```
 
-またはパスを使用：
+### 継続的インテグレーションテスト
+
 ```bash
-code $(phantom where feature/new)
+# 複数の設定に対してテスト
+phantom create test-node-20
+phantom create test-node-22
+
+phantom exec test-node-20 "nvm use 20 && npm test"
+phantom exec test-node-22 "nvm use 22 && npm test"
 ```
 
-## ヒントとコツ
+## トラブルシューティング
 
-1. **命名規則**: Phantomはブランチ名を安全なディレクトリ名に変換
-   - `feature/new-api` → `feature-new-api`
-   - `fix/bug-123` → `fix-bug-123`
+### Phantom作成が失敗する
 
-2. **タブ補完**: シェルのパス補完を使用
-   ```bash
-   phantom shell <TAB>  # 利用可能なワークツリーを表示
-   ```
+- Gitリポジトリ内にいることを確認
+- ブランチが存在することを確認: `git branch -a`
+- Git worktreeサポートを確認: `git worktree list`
 
-3. **クイック切り替え**: シェルエイリアスと組み合わせる
-   ```bash
-   alias pw='phantom where'
-   alias ps='phantom shell'
-   
-   # 使用方法
-   cd $(pw feature)
-   ps feature
-   ```
+### コマンドが見つからない
 
-4. **クリーンアップ**: 古いワークツリーをリストして削除
-   ```bash
-   phantom list
-   phantom delete old-feature --force
-   ```
+- インストールを確認: `npm list -g @aku11i/phantom`
+- Node.jsバージョンを確認: `node --version`（v22+が必要）
+- 再インストールを試す: `npm install -g @aku11i/phantom`
+
+### 権限エラー
+
+- Phantomはデフォルトで`/tmp`にworktreeを作成
+- 書き込み権限があることを確認
+- ディスク容量を確認: `df -h`
 
 ## 次のステップ
 
-- [コアコンセプト](https://github.com/aku11i/phantom/wiki/ja/Core-Concepts)について詳しく学ぶ
-- [アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/ja/Architecture-Overview)を探索
-- [ローカル開発](https://github.com/aku11i/phantom/wiki/ja/Local-Development)について読む
-
-## ヘルプの取得
-
-- コマンドヘルプは`phantom --help`を実行
-- 既知の問題は[GitHub Issues](https://github.com/aku11i/phantom/issues)を確認
-- [完全なドキュメント](https://github.com/aku11i/phantom/wiki/ja)を読む
+- [アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Architecture-Overview)を探索してPhantomの仕組みを理解する
+- [コアコンセプト](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Core-Concepts)を読んでより深い理解を得る
+- [開発セットアップ](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Development-Setup)を確認して貢献する

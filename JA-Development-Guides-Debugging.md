@@ -1,320 +1,298 @@
-# デバッグ
+# デバッグガイド
 
-このガイドでは、開発中および本番環境でPhantomをトラブルシューティングするためのデバッグ技術とツールについて説明します。
+[English](./Development-Guides-Debugging.md) | **日本語**
 
-## 開発デバッグ
+このガイドでは、開発中のPhantomのトラブルシューティングのためのデバッグテクニックとツールについて説明します。
+
+## デバッグツール
+
+### Node.jsデバッガー
+
+Node.jsには、Chrome DevToolsとVS Codeで動作する組み込みデバッガーが含まれています。
+
+#### コマンドラインデバッグ
+
+```bash
+# インスペクター付きで開始
+node --inspect dist/phantom.js create test
+
+# インスペクター付きで開始し、最初の行でブレーク
+node --inspect-brk dist/phantom.js create test
+
+# 特定のポート
+node --inspect=9229 dist/phantom.js list
+```
+
+#### Chrome DevTools
+
+1. `--inspect`でNodeを開始
+2. Chromeを開いて`chrome://inspect`に移動
+3. Remote Targetの下の「inspect」をクリック
+4. DevToolsを使用してデバッグ
 
 ### VS Codeデバッグ
 
-#### デバッガーの設定
+#### 起動設定
 
-1. **起動設定を作成** (`.vscode/launch.json`)：
-   ```json
-   {
-     "version": "0.2.0",
-     "configurations": [
-       {
-         "type": "node",
-         "request": "launch",
-         "name": "Phantomコマンドをデバッグ",
-         "program": "${workspaceFolder}/dist/bin/phantom.js",
-         "args": ["create", "test-branch"],
-         "outFiles": ["${workspaceFolder}/dist/**/*.js"],
-         "sourceMaps": true,
-         "preLaunchTask": "npm: build",
-         "console": "integratedTerminal"
-       },
-       {
-         "type": "node",
-         "request": "launch",
-         "name": "現在のテストをデバッグ",
-         "program": "${workspaceFolder}/node_modules/.bin/tsx",
-         "args": ["--test", "${file}"],
-         "cwd": "${workspaceFolder}",
-         "console": "integratedTerminal",
-         "skipFiles": ["<node_internals>/**"]
-       }
-     ]
-   }
-   ```
+ソース: 推奨される`.vscode/launch.json`
 
-2. **ビルドタスクを作成** (`.vscode/tasks.json`)：
-   ```json
-   {
-     "version": "2.0.0",
-     "tasks": [
-       {
-         "type": "npm",
-         "script": "build",
-         "group": "build",
-         "problemMatcher": ["$tsc"],
-         "label": "npm: build"
-       }
-     ]
-   }
-   ```
-
-#### デバッガーの使用
-
-1. TypeScriptソースファイルに**ブレークポイントを設定**
-2. ドロップダウンから**デバッグ設定を選択**
-3. **F5を押して**デバッグを開始
-4. 評価のために**デバッグコンソールを使用**
-
-#### デバッグのヒント
-
-- CLIハンドラーとコアロジックの両方にブレークポイントを設定
-- 特定のケースには条件付きブレークポイントを使用
-- 変数追跡にはウォッチ式を使用
-- 非同期コードは「ステップオーバー」（F10）でステップスルー
-
-### コマンドラインデバッグ
-
-#### Node.jsインスペクター
-
-```bash
-# phantomコマンドをデバッグ
-node --inspect-brk dist/bin/phantom.js create test
-
-# Chrome DevToolsでデバッグ
-# Chromeでchrome://inspectを開く
-# phantomプロセスの「inspect」をクリック
-```
-
-#### 環境変数
-
-```bash
-# デバッグ出力を有効化
-DEBUG=1 phantom create test-branch
-
-# Node.jsデバッグフラグ
-NODE_OPTIONS="--trace-warnings" phantom list
-NODE_OPTIONS="--trace-uncaught" phantom exec test npm run
-```
-
-### コンソールデバッグ
-
-#### 戦略的なロギング
-
-```typescript
-// 一時的なデバッグロギング
-export async function createWorktree(name: string): Promise<Result<string>> {
-  console.log("[DEBUG] worktreeを作成中:", { name });
-  
-  const validation = validateWorktreeName(name);
-  console.log("[DEBUG] 検証結果:", validation);
-  
-  if (!validation.ok) {
-    console.log("[DEBUG] 検証失敗:", validation.error);
-    return validation;
-  }
-  
-  // 残りの実装
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug Phantom CLI",
+      "skipFiles": ["<node_internals>/**"],
+      "program": "${workspaceFolder}/dist/phantom.js",
+      "args": ["create", "test-phantom"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "sourceMaps": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug Current Test",
+      "skipFiles": ["<node_internals>/**"],
+      "program": "${file}",
+      "args": ["--test"],
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "node",
+      "request": "attach",
+      "name": "Attach to Process",
+      "port": 9229,
+      "skipFiles": ["<node_internals>/**"],
+      "sourceMaps": true
+    }
+  ]
 }
 ```
 
-#### デバッグユーティリティ
+#### TypeScriptソースのデバッグ
 
-条件付きロギング用のデバッグユーティリティを作成：
+Phantomはesbuildでビルドされているため、ソースマップによりTypeScriptのデバッグが可能です：
+
+```bash
+# ソースマップ付きでビルド（デフォルト）
+pnpm build
+
+# TypeScriptを直接デバッグ
+node --enable-source-maps --inspect dist/phantom.js
+```
+
+## 一般的なデバッグシナリオ
+
+### 1. コマンドが動作しない
 
 ```typescript
-// src/core/debug.ts
-const DEBUG = process.env.DEBUG === "1";
+// ハンドラーにデバッグロギングを追加
+export async function createHandler(args: string[]): Promise<void> {
+  console.log("createHandler called with:", args);
+  
+  const [name, branch] = args;
+  console.log("Parsed:", { name, branch });
+  
+  // 既存のコード...
+}
+```
 
-export function debug(category: string, ...args: any[]) {
-  if (DEBUG) {
-    console.log(`[${category}]`, ...args);
+### 2. Gitコマンドの失敗
+
+Git操作をデバッグ：
+
+```typescript
+// src/core/git/executor.ts内
+export class GitExecutor {
+  execute(args: string[]): Result<string> {
+    console.log("Git command:", "git", args.join(" "));
+    
+    const { status, stdout, stderr } = spawnSync("git", args);
+    
+    console.log("Git exit code:", status);
+    console.log("Git stdout:", stdout);
+    console.log("Git stderr:", stderr);
+    
+    // 既存のコード...
+  }
+}
+```
+
+### 3. パス解決の問題
+
+```typescript
+// パス構築をデバッグ
+import { getWorktreePath } from "../paths.js";
+
+const path = getWorktreePath(repoName, phantomName);
+console.log("Resolved path:", {
+  repoName,
+  phantomName,
+  resultPath: path,
+  exists: existsSync(path)
+});
+```
+
+### 4. Result型のデバッグ
+
+```typescript
+// Result型をログするヘルパー
+function debugResult<T>(result: Result<T>, label: string): void {
+  if (result.ok) {
+    console.log(`${label} - Success:`, result.value);
+  } else {
+    console.log(`${label} - Error:`, result.error.message);
+    console.error(result.error.stack);
   }
 }
 
 // 使用方法
-import { debug } from "../debug.js";
-
-export async function createWorktree(name: string) {
-  debug("worktree", "作成中:", name);
-  // ...
-}
+const result = await createWorktree(name);
+debugResult(result, "createWorktree");
 ```
 
 ## テストのデバッグ
 
-### 失敗したテストのデバッグ
-
-#### 単一テストの実行
+### デバッグ付きで単一テストを実行
 
 ```bash
 # 特定のテストファイルを実行
-pnpm test src/core/worktree/create.test.ts
+node --inspect --test src/core/worktree/create.test.ts
 
 # パターンに一致するテストを実行
-pnpm test -- --test-name-pattern="名前を検証"
-
-# 詳細出力
-pnpm test -- --test-reporter=spec
+node --inspect --test --test-name-pattern="validation"
 ```
 
-#### テストのタイムアウト問題
+### モックの動作をデバッグ
 
 ```typescript
-test("遅い操作", async (t) => {
-  // デバッグのためにタイムアウトを増やす
-  t.timeout(30000); // 30秒
-  
-  // デバッグ出力を追加
-  console.log("遅い操作を開始");
-  const result = await slowOperation();
-  console.log("結果:", result);
-  
-  assert.ok(result.ok);
+import { mock } from "node:test";
+
+// モック呼び出しをログ
+const mockExecute = mock.fn((args) => {
+  console.log("Mock called with:", args);
+  return Result.ok("mocked response");
+});
+
+// テスト後
+console.log("Mock call count:", mockExecute.mock.calls.length);
+console.log("All calls:", mockExecute.mock.calls);
+```
+
+### テストのタイムアウト問題
+
+```typescript
+import { test } from "node:test";
+
+// デバッグのためにタイムアウトを増やす
+test("slow operation", { timeout: 30000 }, async () => {
+  // ブレークポイントを設定し、タイムアウトなしでデバッグ
 });
 ```
 
-#### モックのデバッグ
+## デバッグテクニック
+
+### 1. バイナリサーチデバッグ
+
+問題がどこで発生するか不明な場合：
 
 ```typescript
-test("モックの動作をデバッグ", async (t) => {
-  const mockExec = t.mock.fn((args: string[]) => {
-    console.log("モックが呼び出されました:", args);
-    return Promise.resolve(Result.ok("mocked"));
-  });
-  
-  t.mock.method(gitExecutor, "exec", mockExec);
-  
-  await someOperation();
-  
-  console.log("モック呼び出し回数:", mockExec.mock.calls.length);
-  console.log("モック呼び出し:", mockExec.mock.calls);
-});
+console.log("Point A reached");
+// コードの半分
+console.log("Point B reached");
+// もう半分
+console.log("Point C reached");
 ```
 
-## 本番環境のデバッグ
-
-### エラー診断
-
-#### 詳細なエラー出力
+### 2. 状態の検査
 
 ```typescript
-// デバッグ用の拡張エラーハンドリング
-export function handleError(error: unknown): never {
-  if (process.env.DEBUG) {
-    console.error("完全なエラーオブジェクト:", error);
-    if (error instanceof Error) {
-      console.error("スタックトレース:", error.stack);
-    }
-  }
-  
-  // 通常のエラーハンドリング
-  const message = error instanceof Error ? error.message : String(error);
-  output.error(message);
-  process.exit(1);
+// デバッグヘルパーを作成
+function inspectState(label: string, state: any): void {
+  console.log(`\n=== ${label} ===`);
+  console.log(JSON.stringify(state, null, 2));
+  console.log("=================\n");
+}
+
+// コード全体で使用
+inspectState("Before validation", { name, branch });
+inspectState("After Git operation", { result, worktrees });
+```
+
+### 3. エラースタックトレース
+
+```typescript
+// エラー情報を強化
+try {
+  await riskyOperation();
+} catch (error) {
+  console.error("Operation failed");
+  console.error("Error:", error.message);
+  console.error("Stack:", error.stack);
+  console.error("Context:", { name, branch, path });
+  throw error;
 }
 ```
 
-#### Gitコマンドのデバッグ
+### 4. 条件付きデバッグ
 
 ```typescript
-// gitコマンドロギングを追加
-export class GitExecutor {
-  async exec(args: string[]): Promise<Result<string>> {
-    if (process.env.DEBUG_GIT) {
-      console.log("Gitコマンド:", "git", args.join(" "));
-    }
-    
-    try {
-      const { stdout, stderr } = await execFile("git", args);
-      
-      if (process.env.DEBUG_GIT) {
-        console.log("Git stdout:", stdout);
-        console.log("Git stderr:", stderr);
-      }
-      
-      return Result.ok(stdout.trim());
-    } catch (error) {
-      if (process.env.DEBUG_GIT) {
-        console.error("Gitエラー:", error);
-      }
-      return Result.err(error as Error);
-    }
+// 環境ベースのデバッグ
+const DEBUG = process.env.DEBUG_PHANTOM === "true";
+
+if (DEBUG) {
+  console.log("Debug info:", data);
+}
+
+// またはデバッグ関数を使用
+function debug(...args: any[]): void {
+  if (process.env.DEBUG_PHANTOM) {
+    console.log("[DEBUG]", ...args);
   }
 }
 ```
 
-### ユーザーのデバッグ
+## Git Worktreeのデバッグ
 
-ユーザーの問題デバッグを支援：
+### Git状態の検査
 
 ```bash
-# phantomバージョンを確認
-phantom version
+# worktree状態を確認
+git worktree list --porcelain
 
-# gitセットアップを確認
-git --version
-git worktree list
+# Git内部を確認
+ls -la .git/worktrees/
 
-# phantom worktreeを確認
-ls -la .git/phantom/worktrees/
-
-# 詳細なgit操作
-GIT_TRACE=1 phantom create test-branch
-
-# 特定のphantomをデバッグ
-phantom where test-branch
-cd $(phantom where test-branch)
-git status
+# worktree設定を表示
+cat .git/worktrees/phantom-name/gitdir
 ```
 
-## よくある問題と解決策
-
-### 問題: "Worktreeが見つかりません"
+### 一般的なGitの問題
 
 ```typescript
-// where.tsにデバッグを追加
-export async function whereWorktree(name: string): Promise<Result<string>> {
-  debug("where", "worktreeを探しています:", name);
+// Git worktreeの問題をデバッグ
+async function debugWorktreeState(name: string): Promise<void> {
+  const git = new GitExecutor();
   
-  const listResult = await listWorktrees();
-  debug("where", "利用可能なworktree:", listResult);
+  // すべてのworktreeをリスト
+  const listResult = git.execute(["worktree", "list", "--porcelain"]);
+  console.log("All worktrees:", listResult);
   
-  if (!listResult.ok) {
-    debug("where", "worktreeのリストに失敗:", listResult.error);
-    return listResult;
-  }
+  // 特定のworktreeを確認
+  const worktreePath = getWorktreePath(repoName, name);
+  console.log("Checking path:", worktreePath);
+  console.log("Path exists:", existsSync(worktreePath));
+  console.log("Is directory:", existsSync(worktreePath) && 
+    statSync(worktreePath).isDirectory());
   
-  const worktree = listResult.value.find(w => w.name === name);
-  debug("where", "worktreeを発見:", worktree);
-  
-  if (!worktree) {
-    return Result.err(new Error(`Worktree '${name}' が見つかりません`));
-  }
-  
-  return Result.ok(worktree.path);
-}
-```
-
-### 問題: "Gitコマンドが失敗しました"
-
-```bash
-# git実行をデバッグ
-DEBUG_GIT=1 phantom create test-branch
-
-# git設定を確認
-git config --list
-git config core.worktree
-
-# リポジトリの状態を確認
-git status
-git rev-parse --git-dir
-```
-
-### 問題: "権限が拒否されました"
-
-```typescript
-// 権限エラーメッセージの拡張
-if (error.code === "EACCES") {
-  return Result.err(new Error(
-    `${path} へのアクセスが拒否されました。` +
-    `ファイルの権限を確認して再試行してください。`
-  ));
+  // Gitディレクトリを確認
+  const gitDir = join(worktreePath, ".git");
+  console.log("Git dir:", gitDir);
+  console.log("Git file contents:", 
+    existsSync(gitDir) ? readFileSync(gitDir, "utf-8") : "Not found");
 }
 ```
 
@@ -323,190 +301,251 @@ if (error.code === "EACCES") {
 ### 操作のタイミング
 
 ```typescript
-// シンプルなパフォーマンス測定
-export async function timedOperation<T>(
-  name: string,
-  operation: () => Promise<T>
-): Promise<T> {
-  const start = performance.now();
-  try {
-    const result = await operation();
-    const duration = performance.now() - start;
-    debug("perf", `${name} は ${duration.toFixed(2)}ms かかりました`);
-    return result;
-  } catch (error) {
-    const duration = performance.now() - start;
-    debug("perf", `${name} は ${duration.toFixed(2)}ms 後に失敗しました`);
-    throw error;
-  }
-}
+// シンプルなタイミング
+console.time("createWorktree");
+const result = await createWorktree(name);
+console.timeEnd("createWorktree");
 
-// 使用方法
-const result = await timedOperation("createWorktree", () =>
-  createWorktree("test-branch")
-);
+// 詳細なタイミング
+const start = performance.now();
+const result = await operation();
+const duration = performance.now() - start;
+console.log(`操作に${duration.toFixed(2)}msかかりました`);
 ```
 
 ### メモリプロファイリング
 
-```bash
-# メモリプロファイリング付きで実行
-node --inspect dist/bin/phantom.js list
+```typescript
+// メモリ使用量の追跡
+function logMemoryUsage(label: string): void {
+  const usage = process.memoryUsage();
+  console.log(`メモリ (${label}):`);
+  console.log(`  RSS: ${(usage.rss / 1024 / 1024).toFixed(2)} MB`);
+  console.log(`  ヒープ使用: ${(usage.heapUsed / 1024 / 1024).toFixed(2)} MB`);
+  console.log(`  ヒープ合計: ${(usage.heapTotal / 1024 / 1024).toFixed(2)} MB`);
+}
 
-# ヒープスナップショットを生成
-# Chrome DevToolsで: Memory -> Take Heap Snapshot
+logMemoryUsage("操作前");
+await heavyOperation();
+logMemoryUsage("操作後");
 ```
 
-## デバッグツール
-
-### ビルトインNode.jsツール
-
-```bash
-# 警告をトレース
-node --trace-warnings dist/bin/phantom.js
-
-# 非推奨をトレース
-node --trace-deprecation dist/bin/phantom.js
-
-# 非同期スタックトレース
-node --async-stack-traces dist/bin/phantom.js
-```
-
-### サードパーティツール
-
-複雑なデバッグシナリオ用：
+### CPUプロファイリング
 
 ```bash
-# debugユーティリティをインストール（開発のみ）
-pnpm add -D debug
+# プロファイリング付きで開始
+node --prof dist/phantom.js create test
 
-# コードで使用
-import createDebug from "debug";
-const debug = createDebug("phantom:worktree");
+# ログを処理
+node --prof-process isolate-*.log > profile.txt
 
-debug("worktree %s を作成中", name);
+# profile.txtでボトルネックを分析
 ```
 
-## テストデバッグ戦略
+## 本番環境の問題のデバッグ
 
-### テスト失敗の分離
-
-```typescript
-// 他のテストをスキップして焦点を絞る
-test.only("特定の失敗したテスト", async () => {
-  // テスト実装
-});
-
-// または問題のあるテストを一時的にスキップ
-test.skip("不安定なテスト", async () => {
-  // テスト実装
-});
-```
-
-### モック状態の検査
+### 詳細ロギング
 
 ```typescript
-// テスト中のモック状態を検査
-test("モックの動作を検証", async (t) => {
-  const mockGit = {
-    calls: [] as string[][],
-    exec: async (args: string[]) => {
-      mockGit.calls.push(args);
-      console.log("Gitモックが呼び出されました:", args);
-      return Result.ok("success");
-    }
-  };
-  
-  mock.module("../git/executor", {
-    gitExecutor: mockGit
-  });
-  
-  await someOperation();
-  
-  console.log("すべてのgit呼び出し:", mockGit.calls);
-  assert.equal(mockGit.calls.length, 2);
-});
-```
+// 詳細モードを追加
+const VERBOSE = process.env.PHANTOM_VERBOSE === "true";
 
-## デバッグ出力のフォーマット
-
-### 構造化されたデバッグ出力
-
-```typescript
-// 複雑なオブジェクトをきれいに出力
-function debugObject(label: string, obj: unknown) {
-  if (process.env.DEBUG) {
-    console.log(`[${label}]`, JSON.stringify(obj, null, 2));
+function verbose(message: string, data?: any): void {
+  if (VERBOSE) {
+    console.error(`[VERBOSE] ${message}`, data || "");
   }
 }
 
-// カラーコード付きデバッグ出力
-const colors = {
-  reset: "\x1b[0m",
-  red: "\x1b[31m",
-  green: "\x1b[32m",
-  yellow: "\x1b[33m",
-  blue: "\x1b[34m"
-};
-
-function debugColored(category: string, level: "info" | "warn" | "error", message: string) {
-  if (!process.env.DEBUG) return;
-  
-  const color = level === "error" ? colors.red 
-    : level === "warn" ? colors.yellow 
-    : colors.blue;
-    
-  console.log(`${color}[${category}]${colors.reset} ${message}`);
-}
+// 全体で使用
+verbose("Creating worktree", { name, branch });
+verbose("Git command", { cmd: args.join(" ") });
 ```
 
-## 本番エラー報告
-
-### 拡張エラーコンテキスト
+### エラーコンテキスト
 
 ```typescript
-// エラーのより多くのコンテキストをキャプチャ
-export class PhantomError extends Error {
+// 拡張エラークラス
+class PhantomError extends Error {
   constructor(
     message: string,
     public code: string,
-    public context?: Record<string, unknown>
+    public context: Record<string, any>
   ) {
     super(message);
     this.name = "PhantomError";
-  }
-  
-  toDebugString(): string {
-    return JSON.stringify({
-      name: this.name,
-      message: this.message,
-      code: this.code,
-      context: this.context,
-      stack: this.stack
-    }, null, 2);
   }
 }
 
 // 使用方法
 throw new PhantomError(
-  "worktreeの作成に失敗しました",
+  "Failed to create worktree",
   "WORKTREE_CREATE_FAILED",
-  { name, path: attemptedPath, gitError: error.message }
+  { name, branch, gitError: stderr }
 );
+```
+
+## デバッグユーティリティ
+
+### デバッグモジュール
+
+デバッグユーティリティを作成：
+
+```typescript
+// src/core/debug.ts
+const DEBUG = process.env.DEBUG?.includes("phantom");
+
+export function debug(namespace: string) {
+  return (...args: any[]) => {
+    if (DEBUG || process.env.DEBUG?.includes(namespace)) {
+      console.error(`[${namespace}]`, ...args);
+    }
+  };
+}
+
+// 使用方法
+import { debug } from "../debug.js";
+const log = debug("phantom:git");
+
+log("Executing command", args);
+```
+
+### 検査ヘルパー
+
+```typescript
+// デバッグ用のきれいな出力
+export function inspect(obj: any, label?: string): void {
+  if (label) console.log(`\n${label}:`);
+  console.dir(obj, {
+    depth: null,
+    colors: true,
+    compact: false
+  });
+}
+
+// ブレークポイントヘルパー
+export function breakpoint(condition: boolean = true): void {
+  if (condition) {
+    debugger;
+  }
+}
+```
+
+## 一般的なデバッグパターン
+
+### 1. 実行フローのトレース
+
+```typescript
+class ExecutionTracer {
+  private stack: string[] = [];
+  
+  enter(name: string): void {
+    this.stack.push(name);
+    console.log("→".repeat(this.stack.length), name);
+  }
+  
+  exit(name: string): void {
+    console.log("←".repeat(this.stack.length), name);
+    this.stack.pop();
+  }
+}
+
+const tracer = new ExecutionTracer();
+tracer.enter("createWorktree");
+// ... コード ...
+tracer.exit("createWorktree");
+```
+
+### 2. アサーションヘルパー
+
+```typescript
+function assertDefined<T>(
+  value: T | undefined,
+  message: string
+): asserts value is T {
+  if (value === undefined) {
+    console.error("Assertion failed:", message);
+    console.trace();
+    throw new Error(message);
+  }
+}
+
+// 使用方法
+assertDefined(worktreeName, "Worktree name is required");
+```
+
+### 3. 状態スナップショット
+
+```typescript
+// 異なるポイントで状態をキャプチャ
+const stateHistory: any[] = [];
+
+function captureState(label: string, state: any): void {
+  stateHistory.push({
+    timestamp: Date.now(),
+    label,
+    state: JSON.parse(JSON.stringify(state))
+  });
+}
+
+function dumpStateHistory(): void {
+  console.log("State History:");
+  stateHistory.forEach(({ timestamp, label, state }) => {
+    console.log(`\n[${new Date(timestamp).toISOString()}] ${label}:`);
+    console.log(JSON.stringify(state, null, 2));
+  });
+}
+```
+
+## ヒントとコツ
+
+### 1. 説明的なログを使用
+
+```typescript
+// 悪い
+console.log(result);
+console.log(name);
+
+// 良い
+console.log("Worktree creation result:", result);
+console.log("Processing phantom name:", name);
+```
+
+### 2. デバッグコードを保護
+
+```typescript
+// デバッグコードが本番環境に到達しないようにする
+if (process.env.NODE_ENV !== "production") {
+  console.log("Debug:", sensitiveData);
+}
+```
+
+### 3. デバッグコードをクリーンアップ
+
+```bash
+# 残っているデバッグステートメントを見つける
+grep -r "console\." src/
+grep -r "debugger" src/
+```
+
+### 4. ソースマップを使用
+
+```bash
+# 開発では常にソースマップを有効にする
+node --enable-source-maps dist/phantom.js
+
+# デバッグ用にインラインソースマップでビルド
+# （一時的にbuild.tsを変更）
+sourcemap: "inline"
 ```
 
 ## まとめ
 
-効果的なデバッグには以下が含まれます：
-- **適切なツール**: VS Codeデバッガー、Node.jsインスペクター
-- **戦略的なロギング**: デバッグユーティリティ、条件付き出力
-- **テストの分離**: 失敗したテストに焦点を当てる
-- **エラーコンテキスト**: 関連情報をキャプチャ
-- **パフォーマンス追跡**: 遅い操作を測定
+Phantomでの効果的なデバッグには以下が含まれます：
 
-コミット前にデバッグコードを削除することを忘れずに：
-```bash
-# デバッグコードをチェック
-grep -r "console.log" src/
-grep -r "debugger" src/
-```
+1. **適切なツール** - VS Codeデバッガー、Chrome DevTools
+2. **戦略的なロギング** - 意味のあるデバッグ出力
+3. **状態の検査** - データフローの理解
+4. **分離** - 一度に1つのことをデバッグ
+5. **クリーンアップ** - コミット前にデバッグコードを削除
+
+覚えておいてください：良いデバッグは系統的で忍耐強いものです。解決策に飛びつく前に、問題を理解するために時間をかけてください。

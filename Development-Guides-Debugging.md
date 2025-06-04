@@ -1,320 +1,296 @@
-# Debugging
+# Debugging Guide
 
-This guide covers debugging techniques and tools for troubleshooting Phantom during development and in production.
+This guide covers debugging techniques and tools for troubleshooting Phantom during development.
 
-## Development Debugging
+## Debugging Tools
+
+### Node.js Debugger
+
+Node.js includes a built-in debugger that works with Chrome DevTools and VS Code.
+
+#### Command Line Debugging
+
+```bash
+# Start with inspector
+node --inspect dist/phantom.js create test
+
+# Start with inspector and break on first line
+node --inspect-brk dist/phantom.js create test
+
+# Specific port
+node --inspect=9229 dist/phantom.js list
+```
+
+#### Chrome DevTools
+
+1. Start Node with `--inspect`
+2. Open Chrome and navigate to `chrome://inspect`
+3. Click "inspect" under Remote Target
+4. Use DevTools to debug
 
 ### VS Code Debugging
 
-#### Setting Up the Debugger
+#### Launch Configurations
 
-1. **Create launch configuration** (`.vscode/launch.json`):
-   ```json
-   {
-     "version": "0.2.0",
-     "configurations": [
-       {
-         "type": "node",
-         "request": "launch",
-         "name": "Debug Phantom Command",
-         "program": "${workspaceFolder}/dist/bin/phantom.js",
-         "args": ["create", "test-branch"],
-         "outFiles": ["${workspaceFolder}/dist/**/*.js"],
-         "sourceMaps": true,
-         "preLaunchTask": "npm: build",
-         "console": "integratedTerminal"
-       },
-       {
-         "type": "node",
-         "request": "launch",
-         "name": "Debug Current Test",
-         "program": "${workspaceFolder}/node_modules/.bin/tsx",
-         "args": ["--test", "${file}"],
-         "cwd": "${workspaceFolder}",
-         "console": "integratedTerminal",
-         "skipFiles": ["<node_internals>/**"]
-       }
-     ]
-   }
-   ```
+Source: Recommended `.vscode/launch.json`
 
-2. **Create build task** (`.vscode/tasks.json`):
-   ```json
-   {
-     "version": "2.0.0",
-     "tasks": [
-       {
-         "type": "npm",
-         "script": "build",
-         "group": "build",
-         "problemMatcher": ["$tsc"],
-         "label": "npm: build"
-       }
-     ]
-   }
-   ```
-
-#### Using the Debugger
-
-1. **Set breakpoints** in TypeScript source files
-2. **Select debug configuration** from dropdown
-3. **Press F5** to start debugging
-4. **Use debug console** for evaluation
-
-#### Debugging Tips
-
-- Set breakpoints in both CLI handlers and core logic
-- Use conditional breakpoints for specific cases
-- Watch expressions for variable tracking
-- Step through async code with "Step Over" (F10)
-
-### Command Line Debugging
-
-#### Node.js Inspector
-
-```bash
-# Debug phantom command
-node --inspect-brk dist/bin/phantom.js create test
-
-# Debug with Chrome DevTools
-# Open chrome://inspect in Chrome
-# Click "inspect" on the phantom process
-```
-
-#### Environment Variables
-
-```bash
-# Enable debug output
-DEBUG=1 phantom create test-branch
-
-# Node.js debugging flags
-NODE_OPTIONS="--trace-warnings" phantom list
-NODE_OPTIONS="--trace-uncaught" phantom exec test npm run
-```
-
-### Console Debugging
-
-#### Strategic Logging
-
-```typescript
-// Temporary debug logging
-export async function createWorktree(name: string): Promise<Result<string>> {
-  console.log("[DEBUG] Creating worktree:", { name });
-  
-  const validation = validateWorktreeName(name);
-  console.log("[DEBUG] Validation result:", validation);
-  
-  if (!validation.ok) {
-    console.log("[DEBUG] Validation failed:", validation.error);
-    return validation;
-  }
-  
-  // Rest of implementation
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug Phantom CLI",
+      "skipFiles": ["<node_internals>/**"],
+      "program": "${workspaceFolder}/dist/phantom.js",
+      "args": ["create", "test-phantom"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "sourceMaps": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug Current Test",
+      "skipFiles": ["<node_internals>/**"],
+      "program": "${file}",
+      "args": ["--test"],
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "node",
+      "request": "attach",
+      "name": "Attach to Process",
+      "port": 9229,
+      "skipFiles": ["<node_internals>/**"],
+      "sourceMaps": true
+    }
+  ]
 }
 ```
 
-#### Debug Utility
+#### Debugging TypeScript Source
 
-Create a debug utility for conditional logging:
+Since Phantom is built with esbuild, source maps enable debugging TypeScript:
+
+```bash
+# Build with source maps (default)
+pnpm build
+
+# Debug TypeScript directly
+node --enable-source-maps --inspect dist/phantom.js
+```
+
+## Common Debugging Scenarios
+
+### 1. Command Not Working
 
 ```typescript
-// src/core/debug.ts
-const DEBUG = process.env.DEBUG === "1";
+// Add debug logging to handler
+export async function createHandler(args: string[]): Promise<void> {
+  console.log("createHandler called with:", args);
+  
+  const [name, branch] = args;
+  console.log("Parsed:", { name, branch });
+  
+  // Existing code...
+}
+```
 
-export function debug(category: string, ...args: any[]) {
-  if (DEBUG) {
-    console.log(`[${category}]`, ...args);
+### 2. Git Command Failures
+
+Debug Git operations:
+
+```typescript
+// In src/core/git/executor.ts
+export class GitExecutor {
+  execute(args: string[]): Result<string> {
+    console.log("Git command:", "git", args.join(" "));
+    
+    const { status, stdout, stderr } = spawnSync("git", args);
+    
+    console.log("Git exit code:", status);
+    console.log("Git stdout:", stdout);
+    console.log("Git stderr:", stderr);
+    
+    // Existing code...
+  }
+}
+```
+
+### 3. Path Resolution Issues
+
+```typescript
+// Debug path construction
+import { getWorktreePath } from "../paths.js";
+
+const path = getWorktreePath(repoName, phantomName);
+console.log("Resolved path:", {
+  repoName,
+  phantomName,
+  resultPath: path,
+  exists: existsSync(path)
+});
+```
+
+### 4. Result Type Debugging
+
+```typescript
+// Helper to log Result types
+function debugResult<T>(result: Result<T>, label: string): void {
+  if (result.ok) {
+    console.log(`${label} - Success:`, result.value);
+  } else {
+    console.log(`${label} - Error:`, result.error.message);
+    console.error(result.error.stack);
   }
 }
 
 // Usage
-import { debug } from "../debug.js";
-
-export async function createWorktree(name: string) {
-  debug("worktree", "Creating:", name);
-  // ...
-}
+const result = await createWorktree(name);
+debugResult(result, "createWorktree");
 ```
 
-## Testing Debugging
+## Test Debugging
 
-### Debugging Failing Tests
-
-#### Run Single Test
+### Running Single Test with Debugging
 
 ```bash
 # Run specific test file
-pnpm test src/core/worktree/create.test.ts
+node --inspect --test src/core/worktree/create.test.ts
 
 # Run test matching pattern
-pnpm test -- --test-name-pattern="validates name"
-
-# Verbose output
-pnpm test -- --test-reporter=spec
+node --inspect --test --test-name-pattern="validation"
 ```
 
-#### Test Timeout Issues
+### Debugging Mock Behavior
 
 ```typescript
-test("slow operation", async (t) => {
-  // Increase timeout for debugging
-  t.timeout(30000); // 30 seconds
-  
-  // Add debug output
-  console.log("Starting slow operation");
-  const result = await slowOperation();
-  console.log("Result:", result);
-  
-  assert.ok(result.ok);
+import { mock } from "node:test";
+
+// Log mock calls
+const mockExecute = mock.fn((args) => {
+  console.log("Mock called with:", args);
+  return Result.ok("mocked response");
+});
+
+// After test
+console.log("Mock call count:", mockExecute.mock.calls.length);
+console.log("All calls:", mockExecute.mock.calls);
+```
+
+### Test Timeout Issues
+
+```typescript
+import { test } from "node:test";
+
+// Increase timeout for debugging
+test("slow operation", { timeout: 30000 }, async () => {
+  // Set breakpoints and debug without timeout
 });
 ```
 
-#### Mock Debugging
+## Debugging Techniques
+
+### 1. Binary Search Debugging
+
+When unsure where an issue occurs:
 
 ```typescript
-test("debug mock behavior", async (t) => {
-  const mockExec = t.mock.fn((args: string[]) => {
-    console.log("Mock called with:", args);
-    return Promise.resolve(Result.ok("mocked"));
-  });
-  
-  t.mock.method(gitExecutor, "exec", mockExec);
-  
-  await someOperation();
-  
-  console.log("Mock call count:", mockExec.mock.calls.length);
-  console.log("Mock calls:", mockExec.mock.calls);
-});
+console.log("Point A reached");
+// Half of the code
+console.log("Point B reached");
+// Other half
+console.log("Point C reached");
 ```
 
-## Production Debugging
-
-### Error Diagnosis
-
-#### Verbose Error Output
+### 2. State Inspection
 
 ```typescript
-// Enhanced error handling for debugging
-export function handleError(error: unknown): never {
-  if (process.env.DEBUG) {
-    console.error("Full error object:", error);
-    if (error instanceof Error) {
-      console.error("Stack trace:", error.stack);
-    }
-  }
-  
-  // Normal error handling
-  const message = error instanceof Error ? error.message : String(error);
-  output.error(message);
-  process.exit(1);
+// Create debug helper
+function inspectState(label: string, state: any): void {
+  console.log(`\n=== ${label} ===`);
+  console.log(JSON.stringify(state, null, 2));
+  console.log("=================\n");
+}
+
+// Use throughout code
+inspectState("Before validation", { name, branch });
+inspectState("After Git operation", { result, worktrees });
+```
+
+### 3. Error Stack Traces
+
+```typescript
+// Enhance error information
+try {
+  await riskyOperation();
+} catch (error) {
+  console.error("Operation failed");
+  console.error("Error:", error.message);
+  console.error("Stack:", error.stack);
+  console.error("Context:", { name, branch, path });
+  throw error;
 }
 ```
 
-#### Git Command Debugging
+### 4. Conditional Debugging
 
 ```typescript
-// Add git command logging
-export class GitExecutor {
-  async exec(args: string[]): Promise<Result<string>> {
-    if (process.env.DEBUG_GIT) {
-      console.log("Git command:", "git", args.join(" "));
-    }
-    
-    try {
-      const { stdout, stderr } = await execFile("git", args);
-      
-      if (process.env.DEBUG_GIT) {
-        console.log("Git stdout:", stdout);
-        console.log("Git stderr:", stderr);
-      }
-      
-      return Result.ok(stdout.trim());
-    } catch (error) {
-      if (process.env.DEBUG_GIT) {
-        console.error("Git error:", error);
-      }
-      return Result.err(error as Error);
-    }
+// Environment-based debugging
+const DEBUG = process.env.DEBUG_PHANTOM === "true";
+
+if (DEBUG) {
+  console.log("Debug info:", data);
+}
+
+// Or use a debug function
+function debug(...args: any[]): void {
+  if (process.env.DEBUG_PHANTOM) {
+    console.log("[DEBUG]", ...args);
   }
 }
 ```
 
-### User Debugging
+## Debugging Git Worktrees
 
-Help users debug issues:
+### Inspect Git State
 
 ```bash
-# Check phantom version
-phantom version
+# Check worktree state
+git worktree list --porcelain
 
-# Verify git setup
-git --version
-git worktree list
+# Check Git internals
+ls -la .git/worktrees/
 
-# Check phantom worktrees
-ls -la .git/phantom/worktrees/
-
-# Verbose git operations
-GIT_TRACE=1 phantom create test-branch
-
-# Debug specific phantom
-phantom where test-branch
-cd $(phantom where test-branch)
-git status
+# View worktree config
+cat .git/worktrees/phantom-name/gitdir
 ```
 
-## Common Issues and Solutions
-
-### Issue: "Worktree not found"
+### Common Git Issues
 
 ```typescript
-// Add debugging to where.ts
-export async function whereWorktree(name: string): Promise<Result<string>> {
-  debug("where", "Looking for worktree:", name);
+// Debug Git worktree issues
+async function debugWorktreeState(name: string): Promise<void> {
+  const git = new GitExecutor();
   
-  const listResult = await listWorktrees();
-  debug("where", "Available worktrees:", listResult);
+  // List all worktrees
+  const listResult = git.execute(["worktree", "list", "--porcelain"]);
+  console.log("All worktrees:", listResult);
   
-  if (!listResult.ok) {
-    debug("where", "Failed to list worktrees:", listResult.error);
-    return listResult;
-  }
+  // Check specific worktree
+  const worktreePath = getWorktreePath(repoName, name);
+  console.log("Checking path:", worktreePath);
+  console.log("Path exists:", existsSync(worktreePath));
+  console.log("Is directory:", existsSync(worktreePath) && 
+    statSync(worktreePath).isDirectory());
   
-  const worktree = listResult.value.find(w => w.name === name);
-  debug("where", "Found worktree:", worktree);
-  
-  if (!worktree) {
-    return Result.err(new Error(`Worktree '${name}' not found`));
-  }
-  
-  return Result.ok(worktree.path);
-}
-```
-
-### Issue: "Git command failed"
-
-```bash
-# Debug git execution
-DEBUG_GIT=1 phantom create test-branch
-
-# Check git configuration
-git config --list
-git config core.worktree
-
-# Verify repository state
-git status
-git rev-parse --git-dir
-```
-
-### Issue: "Permission denied"
-
-```typescript
-// Enhanced error messages for permissions
-if (error.code === "EACCES") {
-  return Result.err(new Error(
-    `Permission denied accessing ${path}. ` +
-    `Check file permissions and try again.`
-  ));
+  // Check Git directory
+  const gitDir = join(worktreePath, ".git");
+  console.log("Git dir:", gitDir);
+  console.log("Git file contents:", 
+    existsSync(gitDir) ? readFileSync(gitDir, "utf-8") : "Not found");
 }
 ```
 
@@ -323,167 +299,78 @@ if (error.code === "EACCES") {
 ### Timing Operations
 
 ```typescript
-// Simple performance measurement
-export async function timedOperation<T>(
-  name: string,
-  operation: () => Promise<T>
-): Promise<T> {
-  const start = performance.now();
-  try {
-    const result = await operation();
-    const duration = performance.now() - start;
-    debug("perf", `${name} took ${duration.toFixed(2)}ms`);
-    return result;
-  } catch (error) {
-    const duration = performance.now() - start;
-    debug("perf", `${name} failed after ${duration.toFixed(2)}ms`);
-    throw error;
-  }
-}
+// Simple timing
+console.time("createWorktree");
+const result = await createWorktree(name);
+console.timeEnd("createWorktree");
 
-// Usage
-const result = await timedOperation("createWorktree", () =>
-  createWorktree("test-branch")
-);
+// Detailed timing
+const start = performance.now();
+const result = await operation();
+const duration = performance.now() - start;
+console.log(`Operation took ${duration.toFixed(2)}ms`);
 ```
 
 ### Memory Profiling
 
-```bash
-# Run with memory profiling
-node --inspect dist/bin/phantom.js list
+```typescript
+// Memory usage tracking
+function logMemoryUsage(label: string): void {
+  const usage = process.memoryUsage();
+  console.log(`Memory (${label}):`);
+  console.log(`  RSS: ${(usage.rss / 1024 / 1024).toFixed(2)} MB`);
+  console.log(`  Heap Used: ${(usage.heapUsed / 1024 / 1024).toFixed(2)} MB`);
+  console.log(`  Heap Total: ${(usage.heapTotal / 1024 / 1024).toFixed(2)} MB`);
+}
 
-# Generate heap snapshot
-# In Chrome DevTools: Memory -> Take Heap Snapshot
+logMemoryUsage("Before operation");
+await heavyOperation();
+logMemoryUsage("After operation");
 ```
 
-## Debugging Tools
-
-### Built-in Node.js Tools
-
-```bash
-# Trace warnings
-node --trace-warnings dist/bin/phantom.js
-
-# Trace deprecations
-node --trace-deprecation dist/bin/phantom.js
-
-# Async stack traces
-node --async-stack-traces dist/bin/phantom.js
-```
-
-### Third-party Tools
-
-For complex debugging scenarios:
+### CPU Profiling
 
 ```bash
-# Install debug utility (dev only)
-pnpm add -D debug
+# Start with profiling
+node --prof dist/phantom.js create test
 
-# Use in code
-import createDebug from "debug";
-const debug = createDebug("phantom:worktree");
+# Process the log
+node --prof-process isolate-*.log > profile.txt
 
-debug("Creating worktree %s", name);
+# Analyze profile.txt for bottlenecks
 ```
 
-## Test Debugging Strategies
+## Debugging Production Issues
 
-### Isolating Test Failures
-
-```typescript
-// Skip other tests to focus
-test.only("specific failing test", async () => {
-  // Test implementation
-});
-
-// Or skip problematic tests temporarily
-test.skip("flaky test", async () => {
-  // Test implementation
-});
-```
-
-### Mock State Inspection
+### Verbose Logging
 
 ```typescript
-// Inspect mock state during test
-test("verify mock behavior", async (t) => {
-  const mockGit = {
-    calls: [] as string[][],
-    exec: async (args: string[]) => {
-      mockGit.calls.push(args);
-      console.log("Git mock called:", args);
-      return Result.ok("success");
-    }
-  };
-  
-  mock.module("../git/executor", {
-    gitExecutor: mockGit
-  });
-  
-  await someOperation();
-  
-  console.log("All git calls:", mockGit.calls);
-  assert.equal(mockGit.calls.length, 2);
-});
-```
+// Add verbose mode
+const VERBOSE = process.env.PHANTOM_VERBOSE === "true";
 
-## Debug Output Formatting
-
-### Structured Debug Output
-
-```typescript
-// Pretty print complex objects
-function debugObject(label: string, obj: unknown) {
-  if (process.env.DEBUG) {
-    console.log(`[${label}]`, JSON.stringify(obj, null, 2));
+function verbose(message: string, data?: any): void {
+  if (VERBOSE) {
+    console.error(`[VERBOSE] ${message}`, data || "");
   }
 }
 
-// Color-coded debug output
-const colors = {
-  reset: "\x1b[0m",
-  red: "\x1b[31m",
-  green: "\x1b[32m",
-  yellow: "\x1b[33m",
-  blue: "\x1b[34m"
-};
-
-function debugColored(category: string, level: "info" | "warn" | "error", message: string) {
-  if (!process.env.DEBUG) return;
-  
-  const color = level === "error" ? colors.red 
-    : level === "warn" ? colors.yellow 
-    : colors.blue;
-    
-  console.log(`${color}[${category}]${colors.reset} ${message}`);
-}
+// Use throughout
+verbose("Creating worktree", { name, branch });
+verbose("Git command", { cmd: args.join(" ") });
 ```
 
-## Production Error Reporting
-
-### Enhanced Error Context
+### Error Context
 
 ```typescript
-// Capture more context for errors
-export class PhantomError extends Error {
+// Enhanced error class
+class PhantomError extends Error {
   constructor(
     message: string,
     public code: string,
-    public context?: Record<string, unknown>
+    public context: Record<string, any>
   ) {
     super(message);
     this.name = "PhantomError";
-  }
-  
-  toDebugString(): string {
-    return JSON.stringify({
-      name: this.name,
-      message: this.message,
-      code: this.code,
-      context: this.context,
-      stack: this.stack
-    }, null, 2);
   }
 }
 
@@ -491,22 +378,172 @@ export class PhantomError extends Error {
 throw new PhantomError(
   "Failed to create worktree",
   "WORKTREE_CREATE_FAILED",
-  { name, path: attemptedPath, gitError: error.message }
+  { name, branch, gitError: stderr }
 );
+```
+
+## Debug Utilities
+
+### Debug Module
+
+Create a debug utility:
+
+```typescript
+// src/core/debug.ts
+const DEBUG = process.env.DEBUG?.includes("phantom");
+
+export function debug(namespace: string) {
+  return (...args: any[]) => {
+    if (DEBUG || process.env.DEBUG?.includes(namespace)) {
+      console.error(`[${namespace}]`, ...args);
+    }
+  };
+}
+
+// Usage
+import { debug } from "../debug.js";
+const log = debug("phantom:git");
+
+log("Executing command", args);
+```
+
+### Inspection Helpers
+
+```typescript
+// Pretty print for debugging
+export function inspect(obj: any, label?: string): void {
+  if (label) console.log(`\n${label}:`);
+  console.dir(obj, {
+    depth: null,
+    colors: true,
+    compact: false
+  });
+}
+
+// Breakpoint helper
+export function breakpoint(condition: boolean = true): void {
+  if (condition) {
+    debugger;
+  }
+}
+```
+
+## Common Debugging Patterns
+
+### 1. Trace Execution Flow
+
+```typescript
+class ExecutionTracer {
+  private stack: string[] = [];
+  
+  enter(name: string): void {
+    this.stack.push(name);
+    console.log("→".repeat(this.stack.length), name);
+  }
+  
+  exit(name: string): void {
+    console.log("←".repeat(this.stack.length), name);
+    this.stack.pop();
+  }
+}
+
+const tracer = new ExecutionTracer();
+tracer.enter("createWorktree");
+// ... code ...
+tracer.exit("createWorktree");
+```
+
+### 2. Assertion Helpers
+
+```typescript
+function assertDefined<T>(
+  value: T | undefined,
+  message: string
+): asserts value is T {
+  if (value === undefined) {
+    console.error("Assertion failed:", message);
+    console.trace();
+    throw new Error(message);
+  }
+}
+
+// Usage
+assertDefined(worktreeName, "Worktree name is required");
+```
+
+### 3. State Snapshots
+
+```typescript
+// Capture state at different points
+const stateHistory: any[] = [];
+
+function captureState(label: string, state: any): void {
+  stateHistory.push({
+    timestamp: Date.now(),
+    label,
+    state: JSON.parse(JSON.stringify(state))
+  });
+}
+
+function dumpStateHistory(): void {
+  console.log("State History:");
+  stateHistory.forEach(({ timestamp, label, state }) => {
+    console.log(`\n[${new Date(timestamp).toISOString()}] ${label}:`);
+    console.log(JSON.stringify(state, null, 2));
+  });
+}
+```
+
+## Tips and Tricks
+
+### 1. Use Descriptive Logs
+
+```typescript
+// Bad
+console.log(result);
+console.log(name);
+
+// Good
+console.log("Worktree creation result:", result);
+console.log("Processing phantom name:", name);
+```
+
+### 2. Guard Debug Code
+
+```typescript
+// Ensure debug code doesn't reach production
+if (process.env.NODE_ENV !== "production") {
+  console.log("Debug:", sensitiveData);
+}
+```
+
+### 3. Clean Up Debug Code
+
+```bash
+# Find remaining debug statements
+grep -r "console\." src/
+grep -r "debugger" src/
+```
+
+### 4. Use Source Maps
+
+```bash
+# Always enable source maps in development
+node --enable-source-maps dist/phantom.js
+
+# Build with inline source maps for debugging
+# (modify build.ts temporarily)
+sourcemap: "inline"
 ```
 
 ## Summary
 
-Effective debugging involves:
-- **Right tools**: VS Code debugger, Node.js inspector
-- **Strategic logging**: Debug utilities, conditional output
-- **Test isolation**: Focus on failing tests
-- **Error context**: Capture relevant information
-- **Performance tracking**: Measure slow operations
+Effective debugging in Phantom involves:
 
-Remember to remove debug code before committing:
-```bash
-# Check for debug code
-grep -r "console.log" src/
-grep -r "debugger" src/
-```
+1. **Right Tools** - VS Code debugger, Chrome DevTools
+2. **Strategic Logging** - Meaningful debug output
+3. **State Inspection** - Understanding data flow
+4. **Isolation** - Debug one thing at a time
+5. **Clean Up** - Remove debug code before committing
+
+Remember: Good debugging is methodical and patient. Take time to understand the issue before jumping to solutions.

@@ -1,376 +1,520 @@
 # データフロー
 
-このドキュメントでは、さまざまな操作中にPhantomを通じてデータがどのように流れるかを説明し、各主要コマンドのシーケンス図と詳細な説明を提供します。
+[English](./Architecture-Data-Flow.md) | **日本語**
+
+このドキュメントでは、ユーザー入力から最終出力まで、Phantomのシステムを通じてデータがどのように移動するかを説明します。
 
 ## 概要
 
-Phantomは一貫したデータフローパターンに従います：
-1. **ユーザー入力** → CLIが引数を解析
-2. **CLIハンドラー** → 入力を検証および変換
-3. **コアロジック** → ビジネスロジックを実行
-4. **Git/システム** → 外部システムと相互作用
-5. **結果** → 層を通じて伝播
-6. **出力** → ユーザー表示用にフォーマット
+データはPhantomを通じて予測可能な単一方向で流れます：
 
-## コマンド: Worktreeの作成
+```mermaid
+graph LR
+    A[ユーザー入力] --> B[CLIパーサー]
+    B --> C[コマンドハンドラー]
+    C --> D[コアロジック]
+    D --> E[Git操作]
+    E --> F[システムコール]
+    F --> G[結果]
+    G --> H[出力フォーマット]
+    H --> I[ユーザー出力]
+    
+    style A fill:#9f9
+    style I fill:#9f9
+    style D fill:#ff9
+    style E fill:#f9f
+```
 
-### シーケンス図
+## コマンド実行フロー
+
+### 1. Createコマンドフロー
+
+例: `phantom create feature-xyz origin/main`
 
 ```mermaid
 sequenceDiagram
     participant User
     participant CLI
     participant CreateHandler
-    participant CreateCore
-    participant Validate
-    participant Paths
-    participant Git
+    participant WorktreeCore
+    participant GitModule
     participant FileSystem
     
-    User->>CLI: phantom create feature/new-api
-    CLI->>CreateHandler: { name: "feature/new-api", options }
+    User->>CLI: phantom create feature-xyz origin/main
     
-    CreateHandler->>Validate: validateWorktreeName("feature/new-api")
-    Validate-->>CreateHandler: Result.ok("feature/new-api")
+    CLI->>CreateHandler: {name: "feature-xyz", branch: "origin/main"}
     
-    CreateHandler->>CreateCore: createWorktree("feature/new-api")
+    CreateHandler->>WorktreeCore: validateWorktreeName("feature-xyz")
+    WorktreeCore-->>CreateHandler: Result.ok()
     
-    CreateCore->>Paths: gitRoot()
-    Paths->>Git: exec(["rev-parse", "--show-toplevel"])
-    Git-->>Paths: "/path/to/repo"
-    Paths-->>CreateCore: Result.ok("/path/to/repo")
+    CreateHandler->>GitModule: getGitRoot()
+    GitModule->>FileSystem: git rev-parse --show-toplevel
+    FileSystem-->>GitModule: "/path/to/repo"
+    GitModule-->>CreateHandler: Result.ok("/path/to/repo")
     
-    CreateCore->>Paths: worktreePath("feature/new-api")
-    Paths-->>CreateCore: Result.ok("/.git/phantom/worktrees/feature-new-api")
+    CreateHandler->>GitModule: branchExists("origin/main")
+    GitModule->>FileSystem: git rev-parse --verify
+    FileSystem-->>GitModule: "commit-sha"
+    GitModule-->>CreateHandler: Result.ok(true)
     
-    CreateCore->>Git: exec(["checkout", "-b", "feature/new-api"])
-    Git-->>CreateCore: Result.ok("新しいブランチに切り替えました")
+    CreateHandler->>WorktreeCore: createWorktree("feature-xyz", "origin/main")
     
-    CreateCore->>Git: exec(["worktree", "add", path, "feature/new-api"])
-    Git-->>CreateCore: Result.ok("worktreeを準備中")
+    WorktreeCore->>GitModule: addWorktree(name, branch, path)
+    GitModule->>FileSystem: git worktree add
+    FileSystem-->>GitModule: success
     
-    CreateCore-->>CreateHandler: Result.ok(worktreePath)
-    CreateHandler->>CLI: output.success("phantomを作成しました")
-    CLI-->>User: ✓ phantom 'feature/new-api' を作成しました
+    GitModule-->>WorktreeCore: Result.ok(WorktreeInfo)
+    WorktreeCore-->>CreateHandler: Result.ok(WorktreeInfo)
+    
+    CreateHandler->>CLI: formatSuccess(WorktreeInfo)
+    CLI->>User: "phantom 'feature-xyz'を/tmp/phantom/repo/feature-xyzに作成しました"
 ```
 
-### データ変換
+### 2. Listコマンドフロー
 
-1. **入力**: `"feature/new-api"` (文字列)
-2. **検証**: パスセパレータなし、空でない、有効なGitブランチ名を確認
-3. **パス生成**: `"feature/new-api"` → `"feature-new-api"` (ディレクトリセーフ)
-4. **フルパス**: `"/.git/phantom/worktrees/feature-new-api"`
-5. **出力**: 作成されたパスを含む成功メッセージ
-
-### エラーフロー
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant CLI
-    participant Handler
-    participant Core
-    participant Git
-    
-    User->>CLI: phantom create existing-branch
-    CLI->>Handler: { name: "existing-branch" }
-    Handler->>Core: createWorktree("existing-branch")
-    Core->>Git: exec(["checkout", "-b", "existing-branch"])
-    Git-->>Core: Result.err("ブランチは既に存在します")
-    Core-->>Handler: Result.err(GitError)
-    Handler->>CLI: handleError(GitError)
-    CLI-->>User: ✗ エラー: ブランチ 'existing-branch' は既に存在します
-```
-
-## コマンド: Worktreeの一覧表示
-
-### シーケンス図
+例: `phantom list`
 
 ```mermaid
 sequenceDiagram
     participant User
     participant CLI
     participant ListHandler
-    participant ListCore
-    participant Git
-    participant Paths
+    participant WorktreeCore
+    participant GitModule
+    participant OutputFormatter
     
     User->>CLI: phantom list
-    CLI->>ListHandler: execute()
     
-    ListHandler->>ListCore: listWorktrees()
+    CLI->>ListHandler: {}
     
-    ListCore->>Git: execLines(["worktree", "list", "--porcelain"])
-    Git-->>ListCore: ["worktree /path/to/repo", "HEAD abc123", "branch refs/heads/main", ...]
+    ListHandler->>WorktreeCore: listWorktrees()
     
-    ListCore->>ListCore: parseWorktreeOutput(lines)
+    WorktreeCore->>GitModule: listWorktrees()
+    GitModule->>GitModule: git worktree list --porcelain
+    GitModule-->>WorktreeCore: Result.ok(GitWorktreeData[])
     
-    loop 各worktreeに対して
-        ListCore->>Paths: extractPhantomName(path)
-        Paths-->>ListCore: 名前またはnull
+    WorktreeCore->>WorktreeCore: WorktreeInfo[]に変換
+    WorktreeCore-->>ListHandler: Result.ok(WorktreeInfo[])
+    
+    ListHandler->>OutputFormatter: formatTable(worktrees)
+    OutputFormatter-->>ListHandler: フォーマットされたテーブル文字列
+    
+    ListHandler->>CLI: テーブルを出力
+    CLI->>User: フォーマットされたテーブルを表示
+```
+
+## データ変換パイプライン
+
+### 1. 入力処理
+
+```mermaid
+graph TB
+    A[生のCLI引数] --> B[解析された引数]
+    B --> C[検証された入力]
+    C --> D[ドメインオブジェクト]
+    
+    subgraph "CLIレイヤー"
+        A
+        B
     end
     
-    ListCore-->>ListHandler: Result.ok(worktrees[])
+    subgraph "ハンドラーレイヤー"
+        C
+    end
     
-    ListHandler->>CLI: output.list(worktrees)
-    CLI-->>User: feature/new-api → /path/to/.git/phantom/worktrees/feature-new-api
-    CLI-->>User: • main → /path/to/repo
+    subgraph "コアレイヤー"
+        D
+    end
 ```
 
-### データ構造
+**変換例:**
 
-Git worktree出力（porcelain形式）：
+```typescript
+// 生の入力
+["create", "my-feature", "origin/main"]
+
+// 解析された引数
+{
+  command: "create",
+  args: ["my-feature", "origin/main"],
+  flags: {}
+}
+
+// 検証された入力
+{
+  name: "my-feature",
+  branch: "origin/main"
+}
+
+// ドメインオブジェクト
+{
+  name: "my-feature",
+  branch: "origin/main",
+  path: "/tmp/phantom/repo/my-feature"
+}
 ```
-worktree /path/to/repo
-HEAD abc123def456
+
+### 2. Gitデータ処理
+
+```mermaid
+graph LR
+    A[Git CLI出力] --> B[生の文字列]
+    B --> C[解析されたデータ]
+    C --> D[ドメインモデル]
+    D --> E[Result型]
+    
+    style A fill:#f9f
+    style E fill:#9f9
+```
+
+**例: Worktreeリストの解析**
+
+```typescript
+// Git出力（porcelainフォーマット）
+`worktree /path/to/main
+HEAD abc123
 branch refs/heads/main
 
-worktree /path/to/.git/phantom/worktrees/feature-new-api  
-HEAD 789012345678
-branch refs/heads/feature/new-api
-```
+worktree /tmp/phantom/repo/feature
+HEAD def456
+branch refs/heads/feature`
 
-変換後：
-```typescript
+// 解析されたデータ
+[
+  {
+    path: "/path/to/main",
+    head: "abc123",
+    branch: "refs/heads/main"
+  },
+  {
+    path: "/tmp/phantom/repo/feature",
+    head: "def456", 
+    branch: "refs/heads/feature"
+  }
+]
+
+// ドメインモデル
 [
   {
     name: "main",
-    path: "/path/to/repo",
+    path: "/path/to/main",
     branch: "main",
-    current: true
+    isMain: true
   },
   {
-    name: "feature/new-api",
-    path: "/path/to/.git/phantom/worktrees/feature-new-api",
-    branch: "feature/new-api",
-    current: false
+    name: "feature",
+    path: "/tmp/phantom/repo/feature",
+    branch: "feature",
+    isMain: false
   }
 ]
 ```
 
-## コマンド: Worktreeでの実行
+## エラーフロー
 
-### シーケンス図
+### エラー伝播
 
 ```mermaid
-sequenceDiagram
-    participant User
-    participant CLI
-    participant ExecHandler
-    participant ExecCore
-    participant WhereCore
-    participant Process
-    participant ChildProcess
+graph TB
+    A[システムエラー] --> B[Gitエラー]
+    B --> C[ドメインエラー]
+    C --> D[ユーザーエラー]
     
-    User->>CLI: phantom exec feature/api npm test
-    CLI->>ExecHandler: { name: "feature/api", command: "npm", args: ["test"] }
+    subgraph "インフラストラクチャ"
+        A
+    end
     
-    ExecHandler->>WhereCore: whereWorktree("feature/api")
-    WhereCore->>WhereCore: listWorktrees()
-    WhereCore->>WhereCore: 名前で検索
-    WhereCore-->>ExecHandler: Result.ok("/path/to/worktree")
+    subgraph "Gitモジュール"
+        B
+    end
     
-    ExecHandler->>ExecCore: execInWorktree("feature/api", "npm", ["test"])
+    subgraph "コアモジュール"
+        C
+    end
     
-    ExecCore->>Process: spawnProcess("npm", ["test"], { cwd: path })
-    Process->>ChildProcess: spawn("npm", ["test"])
+    subgraph "CLIレイヤー"
+        D
+    end
     
-    ChildProcess-->>Process: stdout/stderrストリーム
-    Process-->>User: [npm testからのライブ出力]
-    
-    ChildProcess-->>Process: exit(0)
-    Process-->>ExecCore: Result.ok()
-    ExecCore-->>ExecHandler: Result.ok()
-    ExecHandler->>CLI: exit(0)
+    style A fill:#f99
+    style D fill:#fcc
 ```
 
-### プロセスオプション
+**エラー変換例:**
 
 ```typescript
-{
-  cwd: "/path/to/worktree",      // worktreeディレクトリで実行
-  stdio: "inherit",               // すべてのI/Oをパススルー
-  env: process.env               // 環境を継承
-}
+// システムエラー
+Error: Command failed: git worktree add
+fatal: 'feature' is already checked out
+
+// Gitモジュールエラー
+GitError: Worktree 'feature' already exists
+
+// ドメインエラー
+WorktreeError: 'feature'という名前のphantomは既に存在します
+
+// ユーザーメッセージ
+エラー: 'feature'という名前のphantomは既に存在します。
+別の名前を試すか、既存のphantomを最初に削除してください。
 ```
 
-## コマンド: Worktreeでのシェル
-
-### シーケンス図
+### Result型フロー
 
 ```mermaid
 sequenceDiagram
+    participant Git
+    participant Core
+    participant Handler
     participant User
-    participant CLI
-    participant ShellHandler
-    participant ShellCore
+    
+    Git->>Git: コマンドを実行
+    
+    alt 成功
+        Git->>Core: Result.ok(data)
+        Core->>Core: データを変換
+        Core->>Handler: Result.ok(domainObject)
+        Handler->>User: 成功メッセージ
+    else 失敗
+        Git->>Core: Result.error(gitError)
+        Core->>Core: ドメインエラーにマップ
+        Core->>Handler: Result.error(domainError)
+        Handler->>User: エラーメッセージ + ヘルプ
+    end
+```
+
+## 状態フロー
+
+### Worktree状態管理
+
+```mermaid
+stateDiagram-v2
+    [*] --> 存在しない
+    存在しない --> 作成中: createコマンド
+    作成中 --> アクティブ: git worktree add
+    アクティブ --> 削除中: deleteコマンド
+    削除中 --> 存在しない: git worktree remove
+    
+    アクティブ --> アクティブ: exec/shellコマンド
+    
+    作成中 --> 存在しない: エラー
+    削除中 --> アクティブ: エラー
+```
+
+### プロセス状態フロー
+
+```mermaid
+graph LR
+    A[アイドル] --> B[生成中]
+    B --> C[実行中]
+    C --> D[完了]
+    C --> E[失敗]
+    
+    D --> F[終了コード 0]
+    E --> G[終了コード > 0]
+    
+    style A fill:#ccc
+    style C fill:#9f9
+    style D fill:#9f9
+    style E fill:#f99
+```
+
+## 非同期データフロー
+
+### コマンド実行パイプライン
+
+```mermaid
+sequenceDiagram
+    participant Handler
     participant Process
     participant Shell
+    participant Output
     
-    User->>CLI: phantom shell feature/api
-    CLI->>ShellHandler: { name: "feature/api" }
+    Handler->>Process: exec(command)
     
-    ShellHandler->>ShellCore: spawnShell("feature/api")
+    Process->>Shell: spawn(command)
+    activate Shell
     
-    ShellCore->>ShellCore: whereWorktree("feature/api")
-    ShellCore->>ShellCore: getShellCommand()
-    Note over ShellCore: $SHELLを使用またはデフォルト
+    loop 出力ストリーム
+        Shell-->>Process: stdoutデータ
+        Process-->>Handler: ストリームチャンク
+        Handler-->>Output: チャンクを表示
+    end
     
-    ShellCore->>Process: spawnProcess(shell, [], options)
+    Shell-->>Process: exit(code)
+    deactivate Shell
     
-    Note over Process: 環境変数を設定:<br/>PHANTOM=1<br/>PHANTOM_NAME=feature/api<br/>PHANTOM_PATH=/path/to/worktree
-    
-    Process->>Shell: シェルプロセスを生成
-    Shell-->>User: [インタラクティブシェルセッション]
-    
-    User->>Shell: exit
-    Shell-->>Process: exit(0)
-    Process-->>ShellCore: Result.ok()
-    ShellCore-->>ShellHandler: Result.ok()
+    Process-->>Handler: Result<ExitCode>
+    Handler-->>Output: 最終ステータス
 ```
 
-### 環境設定
+## データ検証フロー
 
-```typescript
-{
-  cwd: worktreePath,
-  stdio: "inherit",
-  env: {
-    ...process.env,
-    PHANTOM: "1",
-    PHANTOM_NAME: "feature/api",
-    PHANTOM_PATH: "/path/to/worktree"
-  }
-}
-```
-
-## コマンド: Worktreeの削除
-
-### シーケンス図
+### 入力検証パイプライン
 
 ```mermaid
-sequenceDiagram
-    participant User
-    participant CLI
-    participant DeleteHandler
-    participant DeleteCore
-    participant Git
+graph TB
+    A[ユーザー入力] --> B{有効なフォーマット？}
+    B -->|いいえ| C[フォーマットエラー]
+    B -->|はい| D{有効な文字？}
+    D -->|いいえ| E[文字エラー]
+    D -->|はい| F{名前は利用可能？}
+    F -->|いいえ| G[競合エラー]
+    F -->|はい| H[続行]
     
-    User->>CLI: phantom delete feature/old --force
-    CLI->>DeleteHandler: { name: "feature/old", force: true }
+    C --> I[エラーメッセージ]
+    E --> I
+    G --> I
     
-    DeleteHandler->>DeleteCore: deleteWorktree("feature/old", true)
-    
-    DeleteCore->>DeleteCore: whereWorktree("feature/old")
-    DeleteCore->>Git: exec(["worktree", "remove", "--force", path])
-    Git-->>DeleteCore: Result.ok()
-    
-    Note over DeleteCore: オプションでブランチを削除<br/>(将来の機能)
-    
-    DeleteCore-->>DeleteHandler: Result.ok()
-    DeleteHandler->>CLI: output.success("phantomを削除しました")
-    CLI-->>User: ✓ phantom 'feature/old' を削除しました
+    style B fill:#ff9
+    style D fill:#ff9
+    style F fill:#ff9
+    style I fill:#f99
+    style H fill:#9f9
 ```
 
-### Forceフラグの動作
+**検証段階:**
 
-- `--force`なし: Gitがコミットされていない変更をチェック
-- `--force`あり: Gitの安全チェックをバイパス
-- Gitの`--force`フラグに直接マップ
+1. **フォーマット検証**
+   - 空でない名前
+   - パスセパレーターなし
+   - 特殊文字なし
 
-## エラーハンドリングフロー
+2. **文字検証**
+   - 英数字とハイフンのみ
+   - スペースやドットなし
+   - パストラバーサルなし
 
-### 一貫したエラー伝播
+3. **利用可能性チェック**
+   - 名前がまだ使用されていない
+   - 既存との競合なし
 
-```mermaid
-graph TD
-    A[Gitコマンドが失敗] -->|GitError| B[CoreがResult.errを返す]
-    B -->|Result.err| C[ハンドラーがエラーを受信]
-    C -->|終了コードを決定| D[CLI handleError]
-    D -->|メッセージをフォーマット| E[output.error]
-    E -->|表示| F[ユーザーがエラーを見る]
-    D -->|終了コード| G[プロセスが終了]
-```
+## 出力フォーマットフロー
 
-### エラー型から終了コードへ
-
-```typescript
-function getExitCode(error: Error): number {
-  if (error instanceof ValidationError) return 5;
-  if (error instanceof GitError) return 3;
-  if (error instanceof FileSystemError) return 4;
-  if (error.message.includes("not found")) return 2;
-  return 1; // 一般的なエラー
-}
-```
-
-## パフォーマンスの考慮事項
-
-### キャッシング戦略
-
-Phantomがデータをキャッシュしない理由：
-1. Git worktreeの状態は外部から変更される可能性がある
-2. キャッシュなしでも操作は十分高速
-3. キャッシュ無効化の複雑さを回避
-4. 常に正確な情報を保証
-
-### 最適化ポイント
-
-1. **バッチ操作**: Gitコマンドを最小化
-2. **早期検証**: 無効な入力で早期に失敗
-3. **ストリーミング出力**: 大きな出力をバッファリングしない
-4. **遅延ローディング**: 必要なものだけをロード
-
-## 統合ポイント
-
-### Git統合
-
-すべてのGit操作は`GitExecutor`を通じて流れます：
+### テーブルレンダリングパイプライン
 
 ```mermaid
 graph LR
-    A[コアロジック] -->|コマンド配列| B[GitExecutor]
-    B -->|spawn| C[gitプロセス]
-    C -->|stdout/stderr| B
-    B -->|Result<string>| A
+    A[ドメインオブジェクト] --> B[フィールド抽出]
+    B --> C[幅を計算]
+    C --> D[行をフォーマット]
+    D --> E[ヘッダーを追加]
+    E --> F[テーブルをレンダリング]
+    
+    subgraph "データ準備"
+        A
+        B
+    end
+    
+    subgraph "レイアウト計算"
+        C
+    end
+    
+    subgraph "レンダリング"
+        D
+        E
+        F
+    end
 ```
 
-### ファイルシステム統合
+**例: リスト出力**
 
-パス操作は集中化されています：
+```typescript
+// ドメインオブジェクト
+[
+  { name: "main", branch: "main", path: "/repo" },
+  { name: "feature", branch: "feature/new", path: "/tmp/phantom/repo/feature" }
+]
+
+// 抽出されたフィールド
+[
+  ["main", "main", "/repo"],
+  ["feature", "feature/new", "/tmp/phantom/repo/feature"]
+]
+
+// 計算された幅
+{ name: 7, branch: 11, path: 25 }
+
+// フォーマットされた出力
+NAME     BRANCH       PATH
+main     main         /repo
+feature  feature/new  /tmp/phantom/repo/feature
+```
+
+## パフォーマンスに関する考慮事項
+
+### データフロー最適化
 
 ```mermaid
-graph LR
-    A[コアロジック] -->|名前| B[Pathsモジュール]
-    B -->|検証| C[検証]
-    B -->|解決| D[パス解決]
-    D -->|絶対パス| A
+graph TB
+    A[変換を最小限に] --> B[可能な限りストリーム]
+    B --> C[高価な操作をキャッシュ]
+    C --> D[早期失敗]
+    
+    E[Git呼び出し] --> F[バッチ操作]
+    F --> G[Porcelainフォーマットを使用]
+    
+    H[出力] --> I[プログレッシブレンダリング]
+    I --> J[遅延評価]
 ```
 
-## 状態管理
+**最適化戦略:**
 
-### ステートレス設計
+1. **ストリーム処理**
+   - 出力全体をバッファしない
+   - 行ごとに処理
+   - 即座のユーザーフィードバック
 
-Phantomは内部状態を維持しません：
-- すべての状態はGitから取得
-- 設定ファイルなし
-- データベースやキャッシュなし
-- 各コマンドは独立
+2. **効率的なGit使用**
+   - 解析には`--porcelain`を使用
+   - 可能な場合は操作を組み合わせる
+   - リポジトリ情報をキャッシュ
 
-### 状態ソース
+3. **早期失敗**
+   - 早期に検証
+   - 前提条件を最初にチェック
+   - 不要な作業を避ける
 
-1. **Git Worktreeリスト**: 現在のworktree
-2. **Gitブランチリスト**: 利用可能なブランチ
-3. **ファイルシステム**: worktreeディレクトリ
-4. **プロセス環境**: ユーザーのシェル、PATHなど
+## データフローパターン
+
+### 1. コマンドパターン
+
+```typescript
+interface Command {
+  validate(input: Input): Result<ValidatedInput>
+  execute(input: ValidatedInput): Result<Output>
+  format(output: Output): string
+}
+```
+
+### 2. パイプラインパターン
+
+```typescript
+const pipeline = 
+  parseArgs
+  .andThen(validate)
+  .andThen(execute)
+  .andThen(format)
+  .mapError(handleError)
+```
+
+### 3. ストリームパターン
+
+```typescript
+spawn(command)
+  .stdout
+  .pipe(lineParser)
+  .pipe(transformer)
+  .pipe(output)
+```
 
 ## まとめ
 
-Phantomのデータフローの特徴：
-- **予測可能なパターン**: 層を通じた一貫したフロー
-- **型安全性**: Result型によるエラーハンドリングの保証
-- **明確な変換**: データ形状が明確に定義
-- **最小限の状態**: シンプルさのためのステートレス操作
-- **直接統合**: Gitコマンドの薄いラッパー
+Phantomのデータフローアーキテクチャは以下を保証します：
 
-この設計により、コードベースをシンプルで焦点を絞った状態に保ちながら、信頼性、テスト可能性、保守性を確保しています。
+1. **予測可能性**: データは一方向に流れる
+2. **追跡可能性**: 明確な変換ポイント
+3. **型安全性**: 境界で強く型付け
+4. **エラーハンドリング**: 明示的なエラー伝播
+5. **パフォーマンス**: 効率的なデータ処理
+
+単一方向のフローと明確な変換境界により、システムは理解、デバッグ、拡張が容易になります。

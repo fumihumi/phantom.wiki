@@ -1,272 +1,350 @@
 # コアコンセプト
 
-これらのコアコンセプトを理解することで、Phantomを効果的に使用し、その開発に貢献することができます。
+[English](./Getting-Started-Core-Concepts.md) | **日本語**
 
-## Gitワークツリー
+このガイドでは、Phantomで使用される重要な概念と用語について説明します。
 
-### Gitワークツリーとは？
+## Git Worktree
 
-Gitワークツリーは、単一のGitリポジトリに複数の作業ディレクトリを持つことを可能にします。各ワークツリーは異なるブランチをチェックアウトでき、並行開発ワークフローを可能にします。
+### Git Worktreeとは？
 
-従来のGitワークフロー：
+Git worktreeは、単一のGitリポジトリに複数の作業ディレクトリを接続できる機能です。各worktreeには独自の作業ディレクトリがあり、異なるブランチをチェックアウトできます。
+
+```
+メインリポジトリ (.git)
+├── main worktree (デフォルト)
+├── feature-a worktree
+├── bugfix-b worktree
+└── review-c worktree
+```
+
+### Worktreeの利点
+
+1. **並行開発**: 複数のブランチで同時に作業
+2. **コンテキストの保持**: WIPをstashやコミットする必要なし
+3. **高速な切り替え**: タスク間の即座のコンテキストスイッチ
+4. **分離**: 1つのworktreeの変更は他に影響しない
+5. **共有リポジトリ**: すべてのworktreeは同じGit履歴を共有
+
+## Phantomの概念
+
+### Phantomとは？
+
+「phantom」は、Git worktreeに対するPhantomのユーザーフレンドリーな用語です。以下のことができる隔離された作業ディレクトリを表します：
+
+- 特定の機能やバグ修正の作業
+- プルリクエストのレビュー
+- 異なるバージョンのテスト
+- 複数の開発サーバーの実行
+
+### Phantomのライフサイクル
+
+```mermaid
+graph LR
+    A[Phantomを作成] --> B[Phantomで作業]
+    B --> C[変更をコミット]
+    C --> D[リモートにプッシュ]
+    D --> E[Phantomを削除]
+    
+    B --> F[コマンドを実行]
+    B --> G[シェルに入る]
+    
+    style A fill:#9f9,stroke:#333
+    style E fill:#f99,stroke:#333
+```
+
+### Phantomの保存場所
+
+デフォルトでは、phantomは以下に保存されます：
+- **macOS/Linux**: `/tmp/phantom/<repo-name>/<phantom-name>`
+- **カスタム**: 環境変数で設定可能（将来の機能）
+
+ソース: [src/core/paths.ts#L19-L26](https://github.com/aku11i/phantom/blob/main/src/core/paths.ts#L19-L26)
+
+## コマンドの概念
+
+### Createコマンド
+
+新しいphantom（Git worktree）を作成：
+
 ```bash
-# ブランチを切り替える（現在の作業状態を失う）
-git stash
-git checkout feature-b
-# ... 作業 ...
-git checkout feature-a
-git stash pop
+phantom create <name> [branch]
 ```
 
-ワークツリーを使用：
+- **name**: phantomのユニークな識別子
+- **branch**: phantomのベースとなるオプションのブランチ
+  - 省略した場合、現在のブランチを使用
+  - ローカルまたはリモートブランチ可能
+
+### Deleteコマンド
+
+phantomとその作業ディレクトリを削除：
+
 ```bash
-# 複数のブランチを同時にチェックアウトした状態を保つ
-git worktree add ../project-feature-a feature-a
-git worktree add ../project-feature-b feature-b
-# ディレクトリを変更して切り替え
+phantom delete <name>
 ```
 
-### なぜPhantomか？
+- worktreeのみを削除し、ブランチは削除しない
+- ディスクスペースをクリーンアップ
+- コミットされていない変更がある場合は削除できない
 
-Phantomはワークツリー管理を簡素化します：
-1. ワークツリーとブランチの作成を組み合わせる
-2. ワークツリーの場所を自動的に管理
-3. 一般的な操作のための直感的なコマンドを提供
-4. ワークツリーパスの複雑さを処理
+### Listコマンド
 
-## Phantomの用語
+現在のリポジトリ内のすべてのphantomを表示：
 
-### Phantom
-「phantom」は、Phantomツールによって管理されるGitワークツリーです。各phantomは開発のための並列ワークスペースを表します。
-
-### Phantom名
-ワークツリーを参照するために使用される識別子。これは通常ブランチ名ですが、パスに安全でない文字は置き換えられます：
-- `feature/new-api` → `feature-new-api`
-- `fix/bug-123` → `fix-bug-123`
-
-### Phantomディレクトリ
-すべてのphantomが格納されるベースディレクトリ：
-- 場所：`.git/phantom/worktrees/`
-- Phantomによって自動的に管理
-- 手動で変更すべきではない
-
-## コマンドコンセプト
-
-### CreateとAttach
-
-**Create** (`phantom create <name>`)：
-- 新しいブランチを作成
-- そのブランチのワークツリーを作成
-- 同等：`git checkout -b` + `git worktree add`
-
-**Attach** (`phantom attach <branch>`)：
-- 既存のブランチにアタッチ
-- そのブランチのワークツリーを作成
-- リモートブランチや既存のローカルブランチのチェックアウトに便利
-
-### ShellとExec
-
-**Shell** (`phantom shell <name>`)：
-- ワークツリーでインタラクティブシェルを開く
-- 環境変数を設定
-- シェルの状態と履歴を維持
-- インタラクティブな開発に使用
-
-**Exec** (`phantom exec <name> <command>`)：
-- ワークツリーで単一のコマンドを実行
-- 実行後すぐに戻る
-- 自動化とスクリプティングに使用
-
-例：
 ```bash
-# インタラクティブ開発
-phantom shell feature/api
-
-# 自動化
-phantom exec feature/api npm test
-phantom exec feature/api git status
+phantom list
 ```
 
-## 環境変数
+表示内容：
+- Phantom名
+- 関連するブランチ
+- ファイルシステムパス
 
-Phantomはphantomシェルでこれらの変数を設定します：
+### Execコマンド
 
-### PHANTOM
-- 値：`"1"`
-- phantomシェルにいることを示す
-- スクリプトでphantom環境を検出するために使用
+phantom内でコマンドを実行：
 
-### PHANTOM_NAME
-- 値：ワークツリー名（例：`"feature-api"`）
-- どのphantomで作業しているかを識別
-
-### PHANTOM_PATH
-- 値：ワークツリーへの絶対パス
-- ツール統合とスクリプティングに使用
-
-使用例：
 ```bash
-# .bashrcまたは.zshrcで
-if [ -n "$PHANTOM" ]; then
-  PS1="[phantom:$PHANTOM_NAME] $PS1"
-fi
+phantom exec <name> <command>
 ```
 
-## パス管理
+- phantomの作業ディレクトリで実行
+- 現在の環境を継承
+- コマンドの終了コードを返す
 
-### パス変換
-Phantomはブランチ名をファイルシステムセーフなパスに変換：
-- `/` → `-`（スラッシュをダッシュに）
-- 先頭のドットを削除
-- 有効なディレクトリ名を保証
+### Shellコマンド
 
-### パス構造
-```
-repository/
-├── .git/
-│   ├── phantom/
-│   │   └── worktrees/
-│   │       ├── feature-api/     # Phantomワークツリー
-│   │       ├── fix-bug-123/     # 別のphantom
-│   │       └── experiment-ml/   # さらに別のphantom
-│   └── worktrees/               # Gitの内部追跡
-├── src/                         # メインワークツリー
-└── ...
+phantom内でインタラクティブシェルを開く：
+
+```bash
+phantom shell <name>
 ```
 
-## Result型パターン
+- phantomディレクトリに変更
+- ユーザーのデフォルトシェルを開始
+- 完全なインタラクティブ環境
 
-PhantomはエラーハンドリングにResult型を使用：
+### Whereコマンド
+
+phantomのファイルシステムパスを取得：
+
+```bash
+phantom where <name>
+```
+
+- 絶対パスを返す
+- スクリプティングに便利
+- 他のツールと一緒に使用可能
+
+## アーキテクチャの概念
+
+### Result型パターン
+
+ソース: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+
+Phantomは関数型エラーハンドリングパターンを使用：
 
 ```typescript
 type Result<T, E = Error> = 
   | { ok: true; value: T }
-  | { ok: false; error: E };
+  | { ok: false; error: E }
 ```
 
-### なぜResult型？
+利点：
+- 明示的なエラーハンドリング
+- 型安全なエラー伝播
+- 予期しない例外なし
+- 明確な成功/失敗パス
 
-1. **明示的なエラーハンドリング**: 失敗ケースの考慮を強制
-2. **型安全性**: エラーハンドリングに関するコンパイル時の保証
-3. **テスト可能性**: 成功と失敗の両方のパスをテストしやすい
-4. **ドキュメント化**: 自己文書化された関数シグネチャ
+### レイヤードアーキテクチャ
 
-### 使用例
+1. **CLIレイヤー**: ユーザーインターフェースとコマンド解析
+2. **コアレイヤー**: ビジネスロジックと操作
+3. **Gitレイヤー**: Gitコマンド実行
+4. **システムレイヤー**: ファイルシステムとプロセス管理
 
-```typescript
-function createWorktree(name: string): Result<string> {
-  if (!isValidName(name)) {
-    return { ok: false, error: new Error("無効な名前") };
-  }
-  
-  const path = computePath(name);
-  return { ok: true, value: path };
-}
+### モジュールの分離
 
-// 使用方法
-const result = createWorktree("feature/new");
-if (result.ok) {
-  console.log("作成場所:", result.value);
-} else {
-  console.error("失敗:", result.error.message);
-}
-```
+各モジュールには単一の責任があります：
 
-ソース: [src/core/types/result.ts](https://github.com/aku11i/phantom/blob/main/src/core/types/result.ts)
+- **worktree/**: Phantomライフサイクル管理
+- **git/**: Git操作ラッパー
+- **process/**: コマンド実行
+- **paths/**: パス解決と管理
 
-## バリデーションルール
+## エラーハンドリング
 
-### ワークツリー名の検証
+### エラーの種類
 
-名前は以下を満たす必要があります：
-- 空でない
-- パスセパレーター（Unixでは`/`、Windowsでは`\`）を含まない
-- ドット（`.`）で始まらない
-- 有効なGitブランチ名である（作成時）
+1. **検証エラー**: 無効なphantom名または引数
+2. **Gitエラー**: Git操作の失敗
+3. **システムエラー**: ファイルシステムまたは権限の問題
+4. **プロセスエラー**: コマンド実行の失敗
 
-ソース: [src/core/worktree/validate.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/validate.ts)
+### エラーリカバリー
 
-### ブランチの検証
-
-ブランチ作成時：
-- Gitブランチ命名規則に従う必要がある
-- 既存のブランチと競合してはならない
-- リモートブランチは`origin/`プレフィックスの規約を使用
-
-## Phantomのライフサイクル
-
-1. **作成**
-   ```bash
-   phantom create feature/new
-   ```
-   - 名前を検証
-   - 現在のHEADから新しいブランチを作成
-   - ワークツリーディレクトリを作成
-   - ワークツリーをブランチにリンク
-
-2. **使用**
-   ```bash
-   phantom shell feature/new
-   phantom exec feature/new npm test
-   ```
-   - 環境をセットアップ
-   - ワークツリーコンテキストで実行
-
-3. **削除**
-   ```bash
-   phantom delete feature/new
-   ```
-   - ワークツリーを削除
-   - オプションでブランチを削除
-   - Gitメタデータをクリーンアップ
-
-## 統合パターン
-
-### ツール統合
-
-Phantomは開発ツールとの統合を考慮して設計されています：
-
-1. **VS Code**
-   ```bash
-   code $(phantom where feature/new)
-   ```
-
-2. **tmux**
-   ```bash
-   phantom create feature/new --exec "tmux new -s feat-new"
-   ```
-
-3. **CI/CDスクリプト**
-   ```bash
-   for branch in $(phantom list | awk '{print $1}'); do
-     phantom exec "$branch" npm test
-   done
-   ```
-
-### スクリプティング
-
-Phantomコマンドはスクリプティング用に設計されています：
-- 一貫した終了コード
-- `--format`でマシン読み取り可能な出力（計画中）
-- コンテキストのための環境変数
+- Phantomはステートレス - 必要に応じて再作成可能
+- Git操作はアトミック
+- 失敗した操作はリポジトリの状態を破損しない
 
 ## ベストプラクティス
 
-1. **命名規則**
-   - 説明的な名前を使用：`feature/user-auth`、`fix/memory-leak`
-   - チームのブランチ命名標準に従う
+### Phantomの命名
 
-2. **クリーンアップ**
-   - 完了したらphantomを削除：`phantom delete <name>`
-   - アクティブなphantomをレビューするには`phantom list`を使用
+説明的で一貫性のある名前を使用：
 
-3. **統合**
-   - 一般的な操作のためのシェルエイリアスを設定
-   - プロンプトで環境変数を使用
-   - 開発ツールと統合
+```bash
+# 良いphantom名
+phantom create feature-user-auth
+phantom create bugfix-memory-leak
+phantom create review-pr-123
+phantom create experiment-new-api
 
-## 次のステップ
+# 汎用的な名前は避ける
+phantom create test     # 汎用的すぎる
+phantom create temp     # 説明的でない
+phantom create foo      # 意味がない
+```
 
-- [アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/ja/Architecture-Overview)を探索
-- [モジュール構造](https://github.com/aku11i/phantom/wiki/ja/Module-Structure)について学ぶ
-- [開発セットアップ](https://github.com/aku11i/phantom/wiki/ja/Development-Setup)ガイドを読む
+### Phantomの衛生管理
+
+1. **定期的なクリーンアップ**: 完了したらphantomを削除
+2. **頻繁にコミット**: コミットされていない作業を残さない
+3. **ブランチを使用**: phantom内でフィーチャーブランチを作成
+4. **目的を文書化**: 明確な命名を使用
+
+### Gitワークフローとの統合
+
+#### フィーチャーブランチワークフロー
+
+```bash
+# フィーチャー用のphantomを作成
+phantom create feature-xyz
+
+# phantomで作業
+phantom shell feature-xyz
+git checkout -b feature/xyz
+# ... 変更を加える ...
+git commit -m "Add feature XYZ"
+git push origin feature/xyz
+exit
+
+# PRマージ後にクリーンアップ
+phantom delete feature-xyz
+```
+
+#### ホットフィックスワークフロー
+
+```bash
+# プロダクションからphantomを作成
+phantom create hotfix origin/production
+
+# 修正とテスト
+phantom exec hotfix "git checkout -b hotfix/1.2.1"
+phantom exec hotfix "npm test"
+
+# phantomからデプロイ
+phantom exec hotfix "npm run deploy"
+
+# クリーンアップ
+phantom delete hotfix
+```
+
+## 高度な概念
+
+### 並列実行
+
+複数のphantomで同時にコマンドを実行：
+
+```bash
+# バックグラウンド実行
+phantom exec feat-a "npm test" &
+phantom exec feat-b "npm test" &
+wait
+
+# 並列ビルド
+for p in $(phantom list | tail -n +2 | cut -f1); do
+    phantom exec "$p" "npm run build" &
+done
+wait
+```
+
+### Phantomを使ったスクリプティング
+
+```bash
+#!/bin/bash
+# すべてのphantomをテストするスクリプト
+
+phantom list | tail -n +2 | while read name branch path; do
+    echo "Testing phantom: $name"
+    if phantom exec "$name" "npm test"; then
+        echo "✓ $name passed"
+    else
+        echo "✗ $name failed"
+    fi
+done
+```
+
+### 環境の分離
+
+各phantomは分離されています：
+- 個別のnode_modules
+- 独立したビルド成果物
+- 分離されたGitインデックス
+- 個別のブランチ状態
+
+これにより以下が可能になります：
+- 異なる依存関係バージョンのテスト
+- 複数の開発サーバーの実行
+- 並列CI/CDパイプライン
+- 安全な実験
+
+## 一般的なパターン
+
+### マルチバージョンテスト
+
+```bash
+# 複数のNodeバージョンに対してテスト
+phantom create test-node-20
+phantom create test-node-22
+
+phantom exec test-node-20 "nvm use 20 && npm test"
+phantom exec test-node-22 "nvm use 22 && npm test"
+```
+
+### AIエージェントの分離
+
+```bash
+# AIコーディング用の隔離環境を作成
+phantom create ai-session-1
+phantom create ai-session-2
+
+# 各AIエージェントは独立して作業
+# 並列セッション間での競合なし
+```
+
+### レビューワークフロー
+
+```bash
+# 複数のPRを同時にレビュー
+for pr in 123 124 125; do
+    phantom create "review-pr-$pr" "origin/pr/$pr"
+done
+
+# 各PRをチェック
+phantom exec review-pr-123 "npm run lint"
+phantom shell review-pr-124  # インタラクティブレビュー
+```
+
+## まとめ
+
+Phantomは以下によりGit worktree管理を簡素化します：
+
+1. 直感的なコマンドの提供
+2. 複雑なGit操作の抽象化
+3. 並列ワークフローの有効化
+4. リポジトリの整合性の維持
+5. モダンな開発プラクティスのサポート
+
+これらのコアコンセプトを理解することで、開発生産性を向上させるためにPhantomを効果的に活用できます。

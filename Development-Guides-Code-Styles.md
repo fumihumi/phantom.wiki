@@ -1,626 +1,638 @@
 # Code Styles
 
-This document defines the coding conventions and style guidelines for the Phantom project. Following these guidelines ensures consistency across the codebase and makes the code easier to read and maintain.
+This guide documents Phantom's coding conventions and style guidelines. Following these ensures consistency across the codebase.
 
-## Overview
+## General Principles
 
-Phantom uses:
-- **TypeScript** with strict mode enabled
-- **Biome** for linting and formatting
-- **Conventional Commits** for git messages
-- **ESM** (ES Modules) throughout
+Source: [CLAUDE.md#L10](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L10)
 
-## Formatting Rules
+1. **No Code Comments** - Write self-documenting code
+2. **Follow Existing Patterns** - Consistency over personal preference
+3. **English Only** - All code, commits, and documentation in English
+4. **Type Safety** - Leverage TypeScript fully
+
+## Code Formatting
 
 ### Biome Configuration
 
-Phantom uses Biome for consistent formatting. The configuration is in [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json):
+Source: [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)
+
+Phantom uses Biome for formatting and linting:
 
 ```json
 {
   "formatter": {
     "enabled": true,
-    "formatWithErrors": false,
     "indentStyle": "tab",
     "indentWidth": 2,
+    "lineWidth": 100,
     "lineEnding": "lf",
-    "lineWidth": 120,
-    "attributePosition": "auto"
-  },
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "single",
-      "trailingCommas": "all",
-      "semicolons": "always",
-      "arrowParentheses": "always",
-      "bracketSpacing": true,
-      "quoteProperties": "asNeeded"
-    }
+    "quoteStyle": "double",
+    "trailingComma": "all",
+    "semicolons": "always"
   }
 }
 ```
 
 ### Key Formatting Rules
 
-1. **Indentation**: Use tabs (not spaces)
-2. **Line width**: Maximum 120 characters
-3. **Quotes**: Single quotes for strings
-4. **Semicolons**: Always use semicolons
-5. **Trailing commas**: Use in multiline arrays/objects
-6. **Line endings**: LF (Unix-style)
+#### Indentation
+- **Use tabs** for indentation
+- Tab width displays as 2 spaces
 
-### Running the Formatter
+```typescript
+// ✓ Good
+function example() {
+	if (condition) {
+		doSomething();
+	}
+}
 
-```bash
-# Format all files
-pnpm lint
-
-# Check formatting without fixing
-pnpm lint --check
-```
-
-## TypeScript Guidelines
-
-### Compiler Settings
-
-From [tsconfig.json](https://github.com/aku11i/phantom/blob/main/tsconfig.json):
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "allowJs": false,
-    "noEmit": false,
-    "outDir": "./dist",
-    "rootDir": "./src",
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "noUncheckedIndexedAccess": true
+// ✗ Bad - spaces
+function example() {
+  if (condition) {
+    doSomething();
   }
 }
 ```
 
+#### Quotes
+- **Use double quotes** for strings
+
+```typescript
+// ✓ Good
+const message = "Hello, world!";
+const html = `<div class="container">`;
+
+// ✗ Bad
+const message = 'Hello, world!';
+```
+
+#### Semicolons
+- **Always use semicolons**
+
+```typescript
+// ✓ Good
+const name = "phantom";
+import { Result } from "./types.js";
+
+// ✗ Bad
+const name = "phantom"
+import { Result } from "./types.js"
+```
+
+#### Trailing Commas
+- **Use trailing commas** in multi-line structures
+
+```typescript
+// ✓ Good
+const config = {
+	name: "phantom",
+	version: "1.0.0",
+	author: "aku11i",
+};
+
+// ✗ Bad
+const config = {
+	name: "phantom",
+	version: "1.0.0",
+	author: "aku11i"
+};
+```
+
+## TypeScript Conventions
+
 ### Type Annotations
 
-1. **Explicit return types** for public functions:
-   ```typescript
-   // Good
-   export function validateName(name: string): Result<string> {
-     // ...
-   }
-   
-   // Avoid (for public APIs)
-   export function validateName(name: string) {
-     // ...
-   }
-   ```
+Always use explicit types for function parameters and return values:
 
-2. **Type inference** for local variables:
-   ```typescript
-   // Good
-   const result = await someOperation();
-   
-   // Unnecessary
-   const result: Result<string> = await someOperation();
-   ```
+```typescript
+// ✓ Good
+function createWorktree(name: string, branch?: string): Promise<Result<WorktreeInfo>> {
+	// Implementation
+}
 
-3. **Interface over type** for object shapes:
-   ```typescript
-   // Preferred
-   interface User {
-     id: string;
-     name: string;
-   }
-   
-   // Use type for unions/intersections
-   type Result<T> = Ok<T> | Err;
-   ```
+// ✗ Bad - missing types
+function createWorktree(name, branch) {
+	// Implementation
+}
+```
 
-### Import/Export Style
+### Interface vs Type
 
-1. **Use named exports**:
-   ```typescript
-   // Good
-   export function createWorktree() {}
-   export function deleteWorktree() {}
-   
-   // Avoid default exports
-   export default function() {}
-   ```
+Use `interface` for object shapes, `type` for unions and primitives:
 
-2. **Import with .js extension**:
-   ```typescript
-   // Correct (for ESM)
-   import { Result } from "../types/result.js";
-   
-   // Wrong
-   import { Result } from "../types/result";
-   ```
+```typescript
+// ✓ Good - interface for objects
+interface WorktreeInfo {
+	name: string;
+	path: string;
+	branch: string;
+	isMain: boolean;
+}
 
-3. **Group imports**:
-   ```typescript
-   // Node.js built-ins first
-   import { spawn } from "node:child_process";
-   import { readFile } from "node:fs/promises";
-   
-   // External dependencies (if any)
-   import { Command } from "commander";
-   
-   // Internal imports
-   import { Result } from "../types/result.js";
-   import { gitExecutor } from "../git/executor.js";
-   ```
+// ✓ Good - type for unions
+type Result<T, E = Error> = 
+	| { ok: true; value: T }
+	| { ok: false; error: E };
+
+// ✗ Bad - type for simple objects
+type WorktreeInfo = {
+	name: string;
+	// ...
+};
+```
+
+### Const Assertions
+
+Use `as const` for literal types:
+
+```typescript
+// ✓ Good
+const COMMANDS = ["create", "delete", "list", "exec", "shell"] as const;
+type Command = typeof COMMANDS[number];
+
+// ✗ Bad
+const COMMANDS = ["create", "delete", "list", "exec", "shell"];
+```
+
+## Module Structure
+
+### Import Organization
+
+Source: [src/cli/handlers/create.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/create.ts)
+
+Order imports consistently:
+
+```typescript
+// 1. Node.js built-ins
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+// 2. External dependencies (none in runtime)
+
+// 3. Internal - absolute paths
+import { Result } from "../../core/types/result.js";
+import { createWorktree } from "../../core/worktree/create.js";
+
+// 4. Internal - relative paths
+import { output } from "../output.js";
+```
+
+### File Extensions
+
+Always include `.js` extension in imports:
+
+```typescript
+// ✓ Good - ESM requires extensions
+import { createWorktree } from "./create.js";
+
+// ✗ Bad - will fail at runtime
+import { createWorktree } from "./create";
+```
+
+### Export Style
+
+Use named exports, avoid default exports:
+
+```typescript
+// ✓ Good - named exports
+export function createWorktree() { }
+export function deleteWorktree() { }
+
+// ✗ Bad - default export
+export default function createWorktree() { }
+```
 
 ## Naming Conventions
 
-### Files and Directories
-
-1. **Use kebab-case** for files:
-   ```
-   ✓ create-worktree.ts
-   ✓ git-executor.ts
-   ✗ createWorktree.ts
-   ✗ GitExecutor.ts
-   ```
-
-2. **Test files** use `.test.ts` suffix:
-   ```
-   ✓ create.test.ts
-   ✗ create-test.ts
-   ✗ test-create.ts
-   ```
-
 ### Variables and Functions
 
-1. **camelCase** for variables and functions:
-   ```typescript
-   const worktreeName = "feature";
-   function createWorktree() {}
-   ```
-
-2. **PascalCase** for classes and types:
-   ```typescript
-   class GitExecutor {}
-   interface WorktreeOptions {}
-   type Result<T> = Ok<T> | Err;
-   ```
-
-3. **UPPER_SNAKE_CASE** for constants:
-   ```typescript
-   const MAX_PATH_LENGTH = 255;
-   const DEFAULT_SHELL = "/bin/bash";
-   ```
-
-### Descriptive Names
+Use camelCase:
 
 ```typescript
-// Good: Clear and descriptive
-function validateWorktreeName(name: string): Result<string> {}
-function sanitizeBranchName(branch: string): string {}
+// ✓ Good
+const worktreeName = "feature";
+function validateWorktreeName(name: string) { }
 
-// Poor: Unclear abbreviations
-function validate(n: string): Result<string> {}
-function clean(b: string): string {}
+// ✗ Bad
+const worktree_name = "feature";
+function ValidateWorktreeName(name: string) { }
 ```
 
-## Code Organization
+### Constants
 
-### Module Structure
+Use UPPER_SNAKE_CASE for true constants:
 
-1. **Single responsibility** per file
-2. **Related functions** grouped together
-3. **Clear exports** at appropriate level
-
-Example structure:
 ```typescript
-// src/core/worktree/create.ts
+// ✓ Good
+const MAX_NAME_LENGTH = 50;
+const DEFAULT_BRANCH = "main";
 
-// Imports
-import { Result } from "../types/result.js";
-import { validateWorktreeName } from "./validate.js";
+// ✗ Bad
+const maxNameLength = 50;
+const default_branch = "main";
+```
 
-// Types (if module-specific)
-interface CreateOptions {
-  branch?: string;
+### Types and Interfaces
+
+Use PascalCase:
+
+```typescript
+// ✓ Good
+interface WorktreeInfo { }
+type CommandHandler = () => void;
+
+// ✗ Bad
+interface worktreeInfo { }
+type commandHandler = () => void;
+```
+
+### File Names
+
+Use kebab-case for file names:
+
+```
+✓ Good:
+- create-worktree.ts
+- git-executor.ts
+- list-worktrees.test.ts
+
+✗ Bad:
+- createWorktree.ts
+- GitExecutor.ts
+- listWorktrees.test.ts
+```
+
+## Function Guidelines
+
+### Function Length
+
+Keep functions short and focused:
+
+```typescript
+// ✓ Good - single responsibility
+function validateWorktreeName(name: string): Result<void> {
+	if (!name) {
+		return Result.error(new Error("Name is required"));
+	}
+	
+	if (name.includes("/") || name.includes("..")) {
+		return Result.error(new Error("Invalid characters in name"));
+	}
+	
+	return Result.ok();
 }
 
-// Main export
-export async function createWorktree(
-  name: string,
-  options?: CreateOptions,
-): Promise<Result<string>> {
-  // Implementation
-}
-
-// Helper functions (not exported)
-function generatePath(name: string): string {
-  // ...
+// ✗ Bad - doing too much
+function createAndValidateWorktree(name: string, showOutput: boolean) {
+	// Validation logic
+	// Creation logic  
+	// Output logic
+	// Too many responsibilities
 }
 ```
 
-### Function Guidelines
+### Early Returns
 
-1. **Small functions** with single purpose:
-   ```typescript
-   // Good: Single responsibility
-   function isValidBranchName(name: string): boolean {
-     return /^[a-zA-Z0-9/_-]+$/.test(name);
-   }
-   
-   function createBranch(name: string): Promise<Result<void>> {
-     return gitExecutor.exec(["checkout", "-b", name]);
-   }
-   ```
+Use early returns to reduce nesting:
 
-2. **Early returns** for clarity:
-   ```typescript
-   // Good
-   function process(input: string): Result<string> {
-     if (!input) {
-       return Result.err(new Error("Empty input"));
-     }
-     
-     if (!isValid(input)) {
-       return Result.err(new Error("Invalid input"));
-     }
-     
-     return Result.ok(transform(input));
-   }
-   ```
+```typescript
+// ✓ Good - early returns
+function processWorktree(name: string): Result<void> {
+	if (!name) {
+		return Result.error(new Error("Name required"));
+	}
+	
+	if (invalidCharacters(name)) {
+		return Result.error(new Error("Invalid name"));
+	}
+	
+	// Main logic
+	return Result.ok();
+}
 
-3. **Async/await** over promises:
-   ```typescript
-   // Good
-   async function fetchData(): Promise<Result<Data>> {
-     try {
-       const response = await fetch(url);
-       const data = await response.json();
-       return Result.ok(data);
-     } catch (error) {
-       return Result.err(error);
-     }
-   }
-   
-   // Avoid
-   function fetchData(): Promise<Result<Data>> {
-     return fetch(url)
-       .then(response => response.json())
-       .then(data => Result.ok(data))
-       .catch(error => Result.err(error));
-   }
-   ```
+// ✗ Bad - nested conditions
+function processWorktree(name: string): Result<void> {
+	if (name) {
+		if (!invalidCharacters(name)) {
+			// Main logic
+			return Result.ok();
+		} else {
+			return Result.error(new Error("Invalid name"));
+		}
+	} else {
+		return Result.error(new Error("Name required"));
+	}
+}
+```
+
+### Pure Functions
+
+Prefer pure functions without side effects:
+
+```typescript
+// ✓ Good - pure function
+function calculatePath(basePath: string, name: string): string {
+	return join(basePath, name);
+}
+
+// ✗ Bad - side effects
+let globalPath: string;
+function calculatePath(basePath: string, name: string): void {
+	globalPath = join(basePath, name);  // Side effect
+}
+```
 
 ## Error Handling
 
 ### Result Type Pattern
 
-Always use Result<T, E> for operations that can fail:
+Always use Result type for operations that can fail:
 
 ```typescript
-// Good: Explicit error handling
-export async function createWorktree(
-  name: string
-): Promise<Result<string>> {
-  const validation = validateWorktreeName(name);
-  if (!validation.ok) {
-    return validation;
-  }
-  
-  const gitResult = await gitExecutor.exec(["worktree", "add"]);
-  if (!gitResult.ok) {
-    return gitResult;
-  }
-  
-  return Result.ok(worktreePath);
+// ✓ Good - explicit error handling
+function parseConfig(content: string): Result<Config> {
+	try {
+		const config = JSON.parse(content);
+		return Result.ok(config);
+	} catch (error) {
+		return Result.error(new Error(`Invalid config: ${error.message}`));
+	}
 }
 
-// Avoid: Throwing exceptions
-export async function createWorktree(name: string): Promise<string> {
-  if (!isValid(name)) {
-    throw new Error("Invalid name");
-  }
-  // ...
+// ✗ Bad - throwing exceptions
+function parseConfig(content: string): Config {
+	return JSON.parse(content);  // Throws on error
 }
 ```
 
 ### Error Messages
 
-1. **User-friendly** messages:
-   ```typescript
-   // Good
-   return Result.err(new Error(
-     `Worktree '${name}' already exists. Use a different name or delete the existing worktree.`
-   ));
-   
-   // Poor
-   return Result.err(new Error("EEXIST"));
-   ```
-
-2. **Include context**:
-   ```typescript
-   // Good
-   return Result.err(new Error(
-     `Failed to create branch '${branchName}': ${gitError.message}`
-   ));
-   ```
-
-## Comments and Documentation
-
-### When to Comment
-
-1. **Why, not what**:
-   ```typescript
-   // Good: Explains why
-   // Git requires branch names to not start with a dot
-   // as they're considered hidden refs
-   if (name.startsWith('.')) {
-     return Result.err(new Error("Branch names cannot start with '.'"));
-   }
-   
-   // Poor: Explains what (obvious from code)
-   // Check if name starts with dot
-   if (name.startsWith('.')) {
-   ```
-
-2. **Complex algorithms**:
-   ```typescript
-   // Convert branch name to filesystem-safe directory name
-   // by replacing path separators with dashes
-   function sanitizeBranchName(branch: string): string {
-     return branch
-       .replace(/\//g, '-')  // feature/new -> feature-new
-       .replace(/^\./, '');  // .hidden -> hidden
-   }
-   ```
-
-### JSDoc for Public APIs
+Make error messages helpful:
 
 ```typescript
-/**
- * Creates a new phantom worktree with a matching Git branch.
- * 
- * @param name - The name for both the worktree and branch
- * @param options - Optional creation options
- * @returns A Result containing the absolute path to the created worktree,
- *          or an error if creation failed
- * 
- * @example
- * const result = await createWorktree("feature/new-api");
- * if (result.ok) {
- *   console.log("Created at:", result.value);
- * }
- */
-export async function createWorktree(
-  name: string,
-  options?: CreateOptions,
-): Promise<Result<string>> {
-  // Implementation
+// ✓ Good - descriptive error
+return Result.error(
+	new Error(`Worktree '${name}' already exists at ${path}`)
+);
+
+// ✗ Bad - vague error
+return Result.error(new Error("Error"));
+```
+
+## Async/Await
+
+### Always Use Async/Await
+
+Prefer async/await over promises:
+
+```typescript
+// ✓ Good
+async function loadConfig(): Promise<Result<Config>> {
+	const result = await readFile("config.json");
+	if (!result.ok) {
+		return result;
+	}
+	
+	return parseConfig(result.value);
+}
+
+// ✗ Bad - promise chains
+function loadConfig(): Promise<Result<Config>> {
+	return readFile("config.json")
+		.then(result => {
+			if (!result.ok) {
+				return result;
+			}
+			return parseConfig(result.value);
+		});
 }
 ```
 
-## Testing Style
+### Error Handling in Async
 
-### Test Organization
+Handle errors properly in async functions:
 
 ```typescript
-import { test, describe } from "node:test";
-import assert from "node:assert/strict";
+// ✓ Good
+async function execute(): Promise<Result<void>> {
+	try {
+		await riskyOperation();
+		return Result.ok();
+	} catch (error) {
+		return Result.error(error as Error);
+	}
+}
 
-describe("validateWorktreeName", () => {
-  test("accepts valid names", () => {
-    const result = validateWorktreeName("feature-123");
-    assert.ok(result.ok);
-  });
-  
-  test("rejects empty names", () => {
-    const result = validateWorktreeName("");
-    assert.ok(!result.ok);
-    assert.match(result.error.message, /empty/);
-  });
-  
-  describe("special characters", () => {
-    test("rejects names with slashes", () => {
-      const result = validateWorktreeName("feature/new");
-      assert.ok(!result.ok);
-    });
-    
-    test("rejects names starting with dot", () => {
-      const result = validateWorktreeName(".hidden");
-      assert.ok(!result.ok);
-    });
-  });
+// ✗ Bad - unhandled rejection
+async function execute(): Promise<void> {
+	await riskyOperation();  // Can throw
+}
+```
+
+## Code Organization
+
+### Single Responsibility
+
+Each module should have one clear purpose:
+
+```typescript
+// ✓ Good - focused modules
+// validate.ts - only validation
+export function validateWorktreeName(name: string): Result<void> { }
+
+// create.ts - only creation
+export function createWorktree(name: string): Result<WorktreeInfo> { }
+
+// ✗ Bad - mixed responsibilities
+// worktree.ts - doing everything
+export function validateAndCreateWorktree() { }
+export function formatWorktreeOutput() { }
+export function deleteWorktreeWithLogging() { }
+```
+
+### Dependency Direction
+
+Dependencies should flow downward:
+
+```
+✓ Good:
+CLI → Core → Infrastructure
+
+✗ Bad:
+Core → CLI (upward dependency)
+```
+
+## Testing Conventions
+
+### Test Structure
+
+Follow the Arrange-Act-Assert pattern:
+
+```typescript
+it("should create worktree with branch", async () => {
+	// Arrange
+	const name = "feature";
+	const branch = "develop";
+	mockGit.execute.mockReturnValue(Result.ok(""));
+	
+	// Act
+	const result = await createWorktree(name, branch);
+	
+	// Assert
+	assert.strictEqual(result.ok, true);
+	if (result.ok) {
+		assert.strictEqual(result.value.branch, branch);
+	}
 });
 ```
 
 ### Test Naming
 
-```typescript
-// Good: Descriptive test names
-test("creates worktree in phantom directory", async () => {});
-test("returns error when branch already exists", async () => {});
-test("sanitizes branch names for filesystem compatibility", () => {});
+Use descriptive test names:
 
-// Poor: Vague test names
-test("works", () => {});
-test("error case", () => {});
-test("test create", () => {});
+```typescript
+// ✓ Good
+describe("validateWorktreeName", () => {
+	it("should accept alphanumeric names with hyphens");
+	it("should reject names with path separators");
+	it("should reject empty names");
+});
+
+// ✗ Bad
+describe("validate", () => {
+	it("works");
+	it("fails");
+});
+```
+
+## Documentation
+
+### No Code Comments
+
+Write self-documenting code instead of comments:
+
+```typescript
+// ✗ Bad - needs comment
+// Check if name contains invalid characters
+if (n.indexOf("/") >= 0 || n.indexOf("..") >= 0) {
+	return false;
+}
+
+// ✓ Good - self-documenting
+const containsPathSeparator = name.includes("/");
+const containsParentReference = name.includes("..");
+
+if (containsPathSeparator || containsParentReference) {
+	return Result.error(new Error("Name cannot contain path separators"));
+}
+```
+
+### Function Names
+
+Use descriptive function names:
+
+```typescript
+// ✓ Good
+function isValidWorktreeName(name: string): boolean { }
+function getWorktreeByName(name: string): Result<WorktreeInfo> { }
+
+// ✗ Bad
+function check(n: string): boolean { }
+function get(n: string): Result<WorktreeInfo> { }
 ```
 
 ## Git Commit Style
 
-### Conventional Commits
+### Commit Messages
 
-Follow the [Conventional Commits](https://www.conventionalcommits.org/) specification:
+Follow conventional commits:
 
 ```
-<type>(<scope>): <subject>
+✓ Good:
+feat: add support for custom worktree paths
+fix: handle spaces in repository names
+docs: update README with new commands
+test: add tests for error scenarios
+refactor: extract git operations to separate module
 
-<body>
-
-<footer>
+✗ Bad:
+Updated stuff
+Fix
+Changes
+WIP
 ```
 
-### Types
+### Commit Scope
 
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation changes
-- `style`: Code style changes (formatting, etc.)
-- `refactor`: Code refactoring
-- `perf`: Performance improvements
-- `test`: Test additions or corrections
-- `build`: Build system changes
-- `ci`: CI/CD changes
-- `chore`: Other changes (dependencies, etc.)
+Keep commits focused:
 
-### Examples
+```
+✓ Good:
+- One logical change per commit
+- All tests pass
+- No unrelated changes
 
-```bash
-# Feature
-feat: add status command to show worktree state
-
-# Bug fix
-fix: handle spaces in worktree names correctly
-
-# Documentation
-docs: add examples for shell integration
-
-# Refactoring
-refactor: extract validation logic to separate module
-
-# With scope
-feat(cli): add --json output format option
-
-# Breaking change
-feat!: change default worktree location to .git/phantom
-
-BREAKING CHANGE: Worktrees are now stored in .git/phantom
-instead of .git/worktrees/phantom
+✗ Bad:
+- Multiple unrelated changes
+- Broken tests
+- Debug code included
 ```
 
-## Code Review Checklist
+## Linting Rules
 
-When reviewing code, check for:
+### Biome Linter Configuration
 
-1. **Functionality**
-   - [ ] Code works as intended
-   - [ ] Edge cases handled
-   - [ ] Error cases handled with Result types
+Source: [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)
 
-2. **Style**
-   - [ ] Follows formatting rules (run `pnpm lint`)
-   - [ ] Consistent naming conventions
-   - [ ] Clear variable/function names
-
-3. **Architecture**
-   - [ ] Single responsibility principle
-   - [ ] Proper layer separation (CLI vs Core)
-   - [ ] No circular dependencies
-
-4. **Testing**
-   - [ ] Tests added for new functionality
-   - [ ] Tests cover error cases
-   - [ ] Tests are clear and focused
-
-5. **Documentation**
-   - [ ] Public APIs have JSDoc comments
-   - [ ] Complex logic is explained
-   - [ ] README updated if needed
-
-## Tools and IDE Setup
-
-### VS Code Settings
-
-Recommended settings for `.vscode/settings.json`:
+Key linting rules:
 
 ```json
 {
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "biomejs.biome",
-  "editor.codeActionsOnSave": {
-    "quickfix.biome": "explicit"
-  },
-  "editor.rulers": [120],
-  "typescript.preferences.importModuleSpecifierEnding": "js",
-  "typescript.preferences.quoteStyle": "single"
+  "linter": {
+    "rules": {
+      "recommended": true,
+      "style": {
+        "noParameterAssign": "error",
+        "noVar": "error",
+        "useConst": "error",
+        "useTemplate": "warn"
+      },
+      "complexity": {
+        "noForEach": "off",
+        "useOptionalChain": "warn"
+      },
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error"
+      }
+    }
+  }
 }
 ```
 
-### Pre-commit Checks
-
-Run before committing:
+### Running Linters
 
 ```bash
-# Single command to run all checks
-pnpm ready
+# Check code
+pnpm lint
 
-# Or individually:
-pnpm lint      # Format and lint
-pnpm typecheck # Type checking
-pnpm test      # Run tests
+# Auto-fix issues
+pnpm fix
+
+# Check specific file
+npx biome check src/core/worktree/create.ts
 ```
 
-## Anti-Patterns to Avoid
+## Best Practices Summary
 
-1. **Avoid any type**:
-   ```typescript
-   // Bad
-   function process(data: any): any {}
-   
-   // Good
-   function process(data: unknown): Result<ProcessedData> {}
-   ```
+1. **Consistency** - Follow existing patterns
+2. **Clarity** - Write readable, self-documenting code
+3. **Simplicity** - Avoid clever code, prefer obvious solutions
+4. **Type Safety** - Use TypeScript features fully
+5. **Error Handling** - Use Result types consistently
+6. **Testing** - Write tests for all new code
+7. **No Comments** - If code needs comments, refactor it
 
-2. **Avoid nested ternaries**:
-   ```typescript
-   // Bad
-   const result = a ? b ? c : d : e;
-   
-   // Good
-   if (a) {
-     return b ? c : d;
-   }
-   return e;
-   ```
-
-3. **Avoid magic numbers/strings**:
-   ```typescript
-   // Bad
-   if (path.length > 255) {}
-   
-   // Good
-   const MAX_PATH_LENGTH = 255;
-   if (path.length > MAX_PATH_LENGTH) {}
-   ```
-
-4. **Avoid premature optimization**:
-   ```typescript
-   // Focus on clarity first
-   const names = worktrees
-     .filter(w => w.active)
-     .map(w => w.name);
-   
-   // Optimize only if proven necessary
-   ```
-
-## Summary
-
-Consistent code style is achieved through:
-- **Automated formatting** with Biome
-- **Type safety** with TypeScript strict mode
-- **Clear conventions** for naming and organization
-- **Result types** for error handling
-- **Comprehensive testing** with clear test names
-
-Following these guidelines ensures that Phantom's codebase remains clean, maintainable, and welcoming to contributors.
+Remember: Code is read far more often than it's written. Optimize for readability.

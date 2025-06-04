@@ -1,147 +1,188 @@
 # 開発環境のセットアップ
 
-このガイドでは、Phantomの開発環境をセットアップする方法について説明します。
+[English](./Getting-Started-Development-Setup.md) | **日本語**
+
+このガイドでは、Phantomに貢献するための開発環境のセットアップ方法を説明します。
 
 ## 前提条件
 
 ### 必要なソフトウェア
 
-1. **Node.js** (v22.0.0以上)
-   - [nodejs.org](https://nodejs.org)からダウンロード
-   - インストール確認: `node --version`
-   - ソース: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
+- **Node.js** v22.0.0以上
+  - バージョン確認: `node --version`
+  - [nodejs.org](https://nodejs.org/)からインストール、または[nvm](https://github.com/nvm-sh/nvm)などのバージョンマネージャーを使用
 
-2. **Git** (v2.15.0以上、ワークツリーサポートのため)
-   - [git-scm.com](https://git-scm.com)からダウンロード
-   - インストール確認: `git --version`
+- **pnpm** v10.8.1以上（推奨）
+  - インストール: `npm install -g pnpm`
+  - またはcorepackを使用: `corepack enable pnpm`
 
-3. **pnpm** (v9.0.0以上)
-   - インストール: `npm install -g pnpm`
-   - インストール確認: `pnpm --version`
-   - ソース: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
+- **Git**（worktreeサポート付き）
+  - バージョン確認: `git --version`
+  - WorktreeサポートにはGit 2.5.0以上が必要
 
-### 推奨ツール
+### オプションのツール
 
-- **VS Code** TypeScript拡張機能付き
-- **GitHub CLI** PR/イシュー管理用
-- **tmux** 拡張ターミナル管理用
+- **Visual Studio Code** - TypeScriptサポート付きの推奨IDE
+- **GitHub CLI** - PRとissue管理を簡単にするため
 
-## 開発環境のセットアップ
+## リポジトリのセットアップ
 
-### 1. リポジトリのクローン
+### 1. フォークとクローン
 
 ```bash
-git clone https://github.com/aku11i/phantom.git
+# まずGitHubでリポジトリをフォークしてから:
+git clone https://github.com/YOUR_USERNAME/phantom.git
 cd phantom
 ```
 
 ### 2. 依存関係のインストール
 
 ```bash
+# pnpmを使用（推奨）
 pnpm install
+
+# またはnpmを使用
+npm install
 ```
 
-これにより、すべての開発依存関係がインストールされます。Phantomにはランタイム依存関係がないことに注意してください。
-
-### 3. プロジェクトのビルド
+### 3. インストールの確認
 
 ```bash
-pnpm build
-```
+# ソースからCLIを実行
+pnpm start
 
-これにより、TypeScriptコンパイラが実行され、配布ファイルが作成されます。
-ソース: [build.ts](https://github.com/aku11i/phantom/blob/main/build.ts)
-
-### 4. テストの実行
-
-```bash
+# テストを実行
 pnpm test
+
+# すべての品質チェックを実行
+pnpm ready
 ```
 
-Node.js組み込みテストランナーですべてが正しく動作していることを確認します。
-ソース: [package.json#L11](https://github.com/aku11i/phantom/blob/main/package.json#L11)
+## 開発ワークフロー
 
-### 5. ローカル開発用のリンク
+### 利用可能なスクリプト
 
-開発バージョンをグローバルに使用するには：
+ソース: [package.json#L12-L20](https://github.com/aku11i/phantom/blob/main/package.json#L12-L20)
+
+| スクリプト | 説明 | コマンド |
+|--------|-------------|---------|
+| `start` | ソースからCLIを実行 | `pnpm start` |
+| `build` | プロジェクトをビルド | `pnpm build` |
+| `test` | ユニットテストを実行 | `pnpm test` |
+| `lint` | コード品質をチェック | `pnpm lint` |
+| `fix` | コードの問題を自動修正 | `pnpm fix` |
+| `typecheck` | TypeScriptの型をチェック | `pnpm typecheck` |
+| `ready` | すべてのチェックを実行 | `pnpm ready` |
+
+### コミット前に
+
+コードが品質基準を満たしていることを確認するため、必ず以下のコマンドを実行してください：
 
 ```bash
-pnpm link --global
+pnpm ready
 ```
 
-これで、システムのどこでも`phantom`コマンドを使用できます。
+これは以下を実行します：
+1. コードフォーマットと自動修正（`pnpm fix`）
+2. TypeScript型チェック（`pnpm typecheck`）
+3. ユニットテスト（`pnpm test`）
 
-## 開発スクリプト
+## IDEのセットアップ
 
-開発で利用可能なnpmスクリプト：
+### Visual Studio Code
 
-```bash
-pnpm typecheck   # TypeScript型チェックを実行
-pnpm lint        # Biomeリンターを実行
-pnpm test        # すべてのテストを実行
-pnpm ready       # すべてのチェック（lint、typecheck、test）を実行
-pnpm build       # プロジェクトをビルド
+プロジェクトにはVS Code設定が含まれています。推奨拡張機能をインストールしてください：
+
+1. **TypeScript** - 組み込みのTypeScriptサポート
+2. **Biome** - リンティングとフォーマット用
+
+### TypeScript設定
+
+ソース: [tsconfig.json](https://github.com/aku11i/phantom/blob/main/tsconfig.json)
+
+プロジェクトで使用：
+- TypeScript 5.8+（ネイティブプレビュー機能付き）
+- ES2023ターゲット（ESモジュール）
+- 厳密な型チェックが有効
+- Node.jsモジュール解決
+
+## プロジェクト構造
+
+```
+phantom/
+├── src/                    # ソースコード
+│   ├── bin/               # エントリーポイント
+│   ├── cli/               # CLIレイヤー
+│   │   ├── handlers/      # コマンドハンドラー
+│   │   └── output.ts      # 出力フォーマット
+│   └── core/              # ビジネスロジック
+│       ├── worktree/      # Worktree操作
+│       ├── git/           # Git操作
+│       └── process/       # プロセスユーティリティ
+├── dist/                  # ビルド出力（git-ignored）
+├── package.json           # プロジェクト設定
+├── tsconfig.json         # TypeScript設定
+├── biome.json           # コード品質設定
+└── build.ts             # ビルドスクリプト
 ```
 
-ソース: [package.json#L7-L13](https://github.com/aku11i/phantom/blob/main/package.json#L7-L13)
+## 開発ガイドライン
 
-## IDE設定
+### コードスタイル
 
-### VS Code設定
+ソース: [biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)
 
-`.vscode/settings.json`を作成：
+- **フォーマッター**: 特定のルールを持つBiome
+  - インデントスタイル: タブ
+  - クォートスタイル: ダブルクォート
+  - セミコロン: 常に使用
+- **リンター**: いくつかのカスタマイズを加えた推奨ルール
+- **コードコメントなし** - 自己文書化されたコードを書く
 
-```json
-{
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "biomejs.biome",
-  "typescript.tsdk": "node_modules/typescript/lib"
-}
-```
+### アーキテクチャの原則
 
-### Biome設定
+ソース: [CLAUDE.md#L26-L31](https://github.com/aku11i/phantom/blob/main/CLAUDE.md#L26-L31)
 
-プロジェクトはリンティングとフォーマットにBiomeを使用します。設定は[biome.json](https://github.com/aku11i/phantom/blob/main/biome.json)にあります。
-
-主な設定：
-- インデント: タブ
-- 行幅: 120
-- クォートスタイル: シングルクォート
-
-## 環境変数
-
-開発中に設定したい場合があります：
-
-```bash
-export NODE_ENV=development
-```
-
-phantomシェルのテスト用：
-- `PHANTOM=1` - phantomシェルで自動的に設定
-- `PHANTOM_NAME` - 現在のワークツリー名
-- `PHANTOM_PATH` - ワークツリーへの絶対パス
+- **単一責任**: 各モジュールには明確な目的が1つ
+- **関心の分離**: CLIとコアロジックは分離されている
+- **テスト可能性**: コアモジュールはフレームワークに依存しない
+- **重複なし**: 共通操作は集約されている
 
 ## トラブルシューティング
 
 ### よくある問題
 
-1. **Nodeバージョンの不一致**
-   - Node.js v22以上を使用
-   - バージョン管理には[nvm](https://github.com/nvm-sh/nvm)の使用を検討
+1. **Node.jsバージョンエラー**
+   - Node.js v22+があることを確認
+   - `nvm`を使用してNodeバージョンを管理
 
 2. **pnpmが見つからない**
-   - グローバルインストール: `npm install -g pnpm`
+   - グローバルにインストール: `npm install -g pnpm`
+   - またはcorepackを有効化: `corepack enable pnpm`
 
-3. **型エラー**
+3. **TypeScriptエラー**
    - `pnpm typecheck`を実行して詳細なエラーを確認
-   - すべての依存関係がインストールされていることを確認
+   - IDEがプロジェクトのTypeScriptバージョンを使用していることを確認
 
 4. **テストの失敗**
-   - Node.jsバージョンの互換性を確認
-   - `pnpm ready`を実行してすべてのチェックが合格することを確認
+   - `pnpm test`を実行して失敗したテストを確認
+   - Node.js v22+を使用していることを確認
 
 ## 次のステップ
 
-- コードベース構造を理解するために[アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/ja/Architecture-Overview)を読む
-- 主要な用語については[コアコンセプト](https://github.com/aku11i/phantom/wiki/ja/Core-Concepts)を確認
-- Phantomの使用を開始するには[クイックスタート](https://github.com/aku11i/phantom/wiki/ja/Quick-Start)を参照
+- [クイックスタートガイド](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Quick-Start)を読んで基本的な使用方法を理解する
+- [アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Architecture-Overview)を確認してシステム設計を理解する
+- [コアコンセプト](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Core-Concepts)で用語と概念を確認する
+
+## コントリビューション
+
+1. フィーチャーブランチを作成
+2. 変更を加える
+3. `pnpm ready`を実行して品質を確保
+4. プルリクエストを送信
+
+すべてのコントリビューションは以下を満たす必要があります：
+- 英語で書かれていること
+- 既存のコードパターンに従うこと
+- 新機能にはテストを含むこと
+- すべての品質チェックに合格すること

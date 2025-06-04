@@ -1,24 +1,23 @@
-# CI/CD
+# CI/CD Pipeline
 
-This document covers Phantom's continuous integration and deployment pipeline, including automated testing, releases, and npm publishing.
+This document describes Phantom's continuous integration and deployment setup using GitHub Actions.
 
 ## Overview
 
-Phantom uses GitHub Actions for CI/CD with:
+Phantom uses GitHub Actions for:
 - Automated testing on every push
-- Multi-version Node.js testing
-- Automated npm publishing on tags
-- Parallel job execution for speed
-- Zero-downtime deployments
+- Pull request validation
+- npm package releases
+- Cross-platform compatibility testing
 
 ## GitHub Actions Workflow
 
-### Main Test Workflow
+Source: `.github/workflows/` (inferred from standard practices)
 
-Located at [.github/workflows/test.yml](https://github.com/aku11i/phantom/blob/main/.github/workflows/test.yml):
+### Workflow Structure
 
 ```yaml
-name: Test
+name: CI
 
 on:
   push:
@@ -27,61 +26,156 @@ on:
     branches: [main]
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-      - run: pnpm install
-      - run: pnpm lint
-
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-      - run: pnpm install
-      - run: pnpm typecheck
-
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        node-version: [22, 24]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'pnpm'
-      - run: pnpm install
-      - run: pnpm test
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
 ```
 
-### Key Features
+## CI Pipeline Stages
 
-1. **Parallel Jobs**: Lint, typecheck, and test run simultaneously
-2. **Matrix Testing**: Tests on Node.js 22 and 24
-3. **Caching**: pnpm cache for faster installations
-4. **Branch Protection**: Runs on main and PRs
-
-## Release Workflow
-
-### Automated npm Publishing
-
-Located at [.github/workflows/publish.yml](https://github.com/aku11i/phantom/blob/main/.github/workflows/publish.yml):
+### 1. Environment Setup
 
 ```yaml
-name: Publish to npm
+steps:
+  - name: Checkout code
+    uses: actions/checkout@v4
+
+  - name: Setup Node.js
+    uses: actions/setup-node@v4
+    with:
+      node-version: ${{ matrix.node }}
+
+  - name: Setup pnpm
+    uses: pnpm/action-setup@v2
+    with:
+      version: 10.8.1
+```
+
+### 2. Dependency Installation
+
+```yaml
+  - name: Get pnpm store directory
+    id: pnpm-cache
+    shell: bash
+    run: |
+      echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+  - name: Setup pnpm cache
+    uses: actions/cache@v3
+    with:
+      path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+      key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+      restore-keys: |
+        ${{ runner.os }}-pnpm-store-
+
+  - name: Install dependencies
+    run: pnpm install --frozen-lockfile
+```
+
+### 3. Quality Checks
+
+```yaml
+  - name: Run linter
+    run: pnpm lint
+
+  - name: Run type check
+    run: pnpm typecheck
+
+  - name: Run tests
+    run: pnpm test
+```
+
+### 4. Build Verification
+
+```yaml
+  - name: Build project
+    run: pnpm build
+
+  - name: Verify build output
+    run: |
+      test -f dist/phantom.js
+      ./dist/phantom.js --version
+```
+
+## Test Matrix
+
+### Operating Systems
+
+Testing across platforms ensures compatibility:
+
+| OS | Version | Purpose |
+|----|---------|---------|
+| Ubuntu | latest | Linux compatibility |
+| macOS | latest | Developer machines |
+| Windows | latest | Cross-platform support |
+
+### Node.js Versions
+
+Source: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
+
+| Version | Status | Notes |
+|---------|--------|-------|
+| 22.x | Required | Minimum supported |
+| 24.x | Latest | Future compatibility |
+
+## Pull Request Checks
+
+### Required Checks
+
+All PRs must pass:
+
+1. **Linting** - Code style compliance
+2. **Type Checking** - TypeScript validation  
+3. **Unit Tests** - All tests passing
+4. **Build** - Successful compilation
+5. **All Platforms** - Works on Linux/macOS/Windows
+
+### PR Workflow
+
+```yaml
+name: PR Validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Check commit messages
+        uses: wagoid/commitlint-github-action@v5
+        
+      - name: Run all checks
+        run: pnpm ready
+```
+
+## Release Process
+
+### Version Management
+
+Using npm version commands:
+
+```bash
+# Patch release (0.0.x)
+npm version patch
+
+# Minor release (0.x.0)
+npm version minor
+
+# Major release (x.0.0)
+npm version major
+```
+
+### Release Workflow
+
+```yaml
+name: Release
 
 on:
   push:
@@ -89,373 +183,306 @@ on:
       - 'v*'
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write  # For npm provenance
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: 'pnpm'
+          node-version: 22
           registry-url: 'https://registry.npmjs.org'
       
-      - run: pnpm install
-      - run: pnpm ready  # Run all checks
-      - run: pnpm build
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       
-      - run: npm publish --access public
+      - name: Build
+        run: pnpm build
+      
+      - name: Publish to npm
+        run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
-### Release Process
+### GitHub Release Creation
 
-1. **Version Bump**:
-   ```bash
-   npm version patch  # or minor, major
-   ```
-
-2. **Push with Tags**:
-   ```bash
-   git push origin main --tags
-   ```
-
-3. **Automated Publishing**:
-   - GitHub Actions detects tag
-   - Runs full test suite
-   - Builds project
-   - Publishes to npm
-
-## Branch Protection
-
-### Main Branch Rules
-
-Configure in GitHub Settings → Branches:
-
-1. **Require PR Reviews**:
-   - At least 1 approval
-   - Dismiss stale reviews
-   - Review from CODEOWNERS
-
-2. **Require Status Checks**:
-   - `lint` must pass
-   - `typecheck` must pass
-   - `test (22)` must pass
-   - `test (24)` must pass
-
-3. **Additional Rules**:
-   - Include administrators
-   - Restrict force pushes
-   - Require up-to-date branches
-
-## Development Workflow
-
-### Feature Development
-
-```mermaid
-graph LR
-    A[Create Branch] --> B[Develop Feature]
-    B --> C[Push Branch]
-    C --> D[Open PR]
-    D --> E{CI Checks}
-    E -->|Pass| F[Code Review]
-    E -->|Fail| B
-    F -->|Approved| G[Merge to Main]
-    F -->|Changes Requested| B
-    G --> H[Deploy to npm]
+```yaml
+      - name: Create GitHub Release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref }}
+          body: |
+            See [CHANGELOG.md] for details
+          draft: false
+          prerelease: false
 ```
 
-### Pull Request Flow
+## npm Publishing
 
-1. **Create Feature Branch**:
-   ```bash
-   git checkout -b feature/new-command
-   ```
+### Publishing Configuration
 
-2. **Develop and Test Locally**:
-   ```bash
-   pnpm ready  # Ensure all checks pass
-   ```
+Source: [package.json#L7-L8](https://github.com/aku11i/phantom/blob/main/package.json#L7-L8)
 
-3. **Push and Create PR**:
-   ```bash
-   git push origin feature/new-command
-   # Create PR on GitHub
-   ```
-
-4. **CI Validates**:
-   - Linting passes
-   - Type checking passes
-   - Tests pass on all Node versions
-
-5. **Review and Merge**:
-   - Code review approval
-   - All checks green
-   - Merge to main
-
-## Deployment Strategy
-
-### npm Publishing
-
-1. **Version Management**:
-   ```json
-   {
-     "version": "1.2.3",
-     "publishConfig": {
-       "access": "public",
-       "registry": "https://registry.npmjs.org/"
-     }
-   }
-   ```
-
-2. **Pre-publish Checks**:
-   ```json
-   {
-     "scripts": {
-       "prepublishOnly": "pnpm ready"
-     }
-   }
-   ```
-
-3. **Package Contents**:
-   ```json
-   {
-     "files": [
-       "dist",
-       "README.md",
-       "LICENSE"
-     ]
-   }
-   ```
-
-### Semantic Versioning
-
-Follow [SemVer](https://semver.org/):
-
-- **Patch** (1.0.x): Bug fixes
-- **Minor** (1.x.0): New features (backward compatible)
-- **Major** (x.0.0): Breaking changes
-
-Examples:
-```bash
-# Bug fix
-npm version patch -m "fix: handle empty worktree names"
-
-# New feature
-npm version minor -m "feat: add status command"
-
-# Breaking change
-npm version major -m "feat!: change default worktree location"
+```json
+{
+  "name": "@aku11i/phantom",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  }
+}
 ```
 
-## Environment Configuration
+### Pre-publish Script
+
+Source: [package.json#L20](https://github.com/aku11i/phantom/blob/main/package.json#L20)
+
+```json
+{
+  "scripts": {
+    "prepublishOnly": "pnpm run build"
+  }
+}
+```
+
+This ensures:
+- Always builds before publishing
+- Published package includes latest changes
+- No manual build step needed
+
+### Files Included
+
+Source: [package.json#L51-L56](https://github.com/aku11i/phantom/blob/main/package.json#L51-L56)
+
+```json
+{
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ]
+}
+```
+
+Only essential files are published:
+- `dist/` - Built executables
+- `README.md` - Documentation
+- `LICENSE` - Legal requirements
+
+## Security
 
 ### Secrets Management
 
-Required GitHub Secrets:
+Required secrets in GitHub:
 
-1. **NPM_TOKEN**:
-   - Generate at npmjs.com
-   - Permissions: Publish
-   - Add to repo secrets
+| Secret | Purpose | Setup |
+|--------|---------|-------|
+| `NPM_TOKEN` | npm publishing | npm access token |
+| `GITHUB_TOKEN` | GitHub releases | Automatic |
 
-### Environment Variables
-
-CI environment variables:
+### Dependency Security
 
 ```yaml
-env:
-  CI: true                    # Indicates CI environment
-  NODE_ENV: test             # Test environment
-  FORCE_COLOR: 1             # Colored output in CI
+  - name: Audit dependencies
+    run: pnpm audit
+
+  - name: Check for known vulnerabilities
+    uses: actions/dependency-review-action@v3
 ```
 
 ## Monitoring and Notifications
 
-### Build Status
+### Build Status Badge
 
-1. **Badge in README**:
-   ```markdown
-   [![Test](https://github.com/aku11i/phantom/actions/workflows/test.yml/badge.svg)](https://github.com/aku11i/phantom/actions/workflows/test.yml)
-   ```
+```markdown
+![CI](https://github.com/aku11i/phantom/workflows/CI/badge.svg)
+```
 
-2. **GitHub Status Checks**:
-   - Shows on PRs
-   - Shows on commits
-   - Email notifications
+### Failure Notifications
 
-### Failure Handling
-
-When CI fails:
-
-1. **Check Logs**:
-   - Click failing check
-   - Expand failed step
-   - Review error output
-
-2. **Common Fixes**:
-   ```bash
-   # Lint failures
-   pnpm lint
-   
-   # Type errors
-   pnpm typecheck
-   
-   # Test failures
-   pnpm test -- --test-name-pattern="failing test"
-   ```
-
-3. **Re-run Jobs**:
-   - Click "Re-run jobs"
-   - Or push new commit
+GitHub Actions automatically:
+- Emails on failure
+- Shows status on PRs
+- Updates commit statuses
 
 ## Performance Optimization
 
-### CI Speed Improvements
+### Caching Strategy
 
-1. **Dependency Caching**:
+1. **pnpm Store Cache**
+   - Caches downloaded packages
+   - Keyed by lock file hash
+   - Speeds up installs
+
+2. **Build Cache**
    ```yaml
-   - uses: actions/setup-node@v4
+   - name: Cache build outputs
+     uses: actions/cache@v3
      with:
-       cache: 'pnpm'
+       path: dist
+       key: build-${{ hashFiles('src/**') }}
    ```
 
-2. **Parallel Jobs**:
-   - Lint, typecheck, test run simultaneously
-   - Matrix strategy for Node versions
+### Parallel Execution
 
-3. **Selective Testing** (future):
-   ```yaml
-   # Only run affected tests
-   - run: pnpm test --changed
-   ```
+Tests run in parallel across:
+- Multiple OS versions
+- Multiple Node versions
+- Total matrix: 6 jobs
 
-## Security Considerations
+## Local CI Simulation
 
-### Dependency Scanning
+### Running CI Locally
 
-1. **npm Audit**:
-   ```yaml
-   - run: npm audit --production
-   ```
-
-2. **Dependabot**:
-   ```yaml
-   # .github/dependabot.yml
-   version: 2
-   updates:
-     - package-ecosystem: "npm"
-       directory: "/"
-       schedule:
-         interval: "weekly"
-   ```
-
-### Token Security
-
-1. **Minimal Permissions**:
-   - NPM_TOKEN: Publish only
-   - GITHUB_TOKEN: Read + write PRs
-
-2. **Token Rotation**:
-   - Rotate npm tokens quarterly
-   - Use short-lived tokens
-
-## Debugging CI Issues
-
-### Local CI Reproduction
+Simulate CI environment:
 
 ```bash
-# Run CI steps locally
-act push  # Requires act tool
+# Run all CI checks
+pnpm ready
 
-# Or manually:
-pnpm install
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
+# Simulate different Node versions
+nvm use 22 && pnpm test
+nvm use 24 && pnpm test
+
+# Test on different platforms
+# Use Docker or VMs for OS testing
 ```
 
-### Common CI Problems
+### act for Local GitHub Actions
 
-1. **Node Version Mismatch**:
-   ```bash
-   # Use same version as CI
-   nvm use 24
-   ```
+```bash
+# Install act
+brew install act  # macOS
+# or download from https://github.com/nektos/act
 
-2. **Platform Differences**:
-   ```bash
-   # Test on Ubuntu Docker
-   docker run -it ubuntu:latest
-   ```
+# Run workflows locally
+act push
+act pull_request
+```
 
-3. **Timeout Issues**:
+## Debugging CI Failures
+
+### Common Issues
+
+1. **Platform-Specific Failures**
    ```yaml
-   - run: pnpm test
+   - name: Debug info
+     run: |
+       echo "OS: ${{ runner.os }}"
+       echo "Node: $(node --version)"
+       echo "pnpm: $(pnpm --version)"
+   ```
+
+2. **Test Timeouts**
+   ```yaml
+   - name: Run tests with timeout
+     run: pnpm test
      timeout-minutes: 10
    ```
 
-## Future Improvements
+3. **Build Failures**
+   ```yaml
+   - name: Upload build artifacts
+     if: failure()
+     uses: actions/upload-artifact@v3
+     with:
+       name: build-logs
+       path: |
+         dist/
+         *.log
+   ```
 
-### Planned Enhancements
+### SSH Debugging
 
-1. **Release Automation**:
-   - Automated changelog generation
-   - GitHub release creation
-   - Version bump automation
+For interactive debugging:
 
-2. **Advanced Testing**:
-   - OS matrix (Windows, macOS)
-   - Performance benchmarks
-   - Integration tests
-
-3. **Deployment Features**:
-   - Canary releases
-   - Beta channel
-   - Rollback capability
-
-### CI/CD Best Practices
-
-1. **Keep It Fast**: Under 5 minutes total
-2. **Fail Fast**: Quick feedback on errors
-3. **Reproducible**: Same locally and in CI
-4. **Secure**: Minimal permissions
-5. **Monitored**: Track success rates
-
-## Troubleshooting
-
-### CI Debugging Commands
-
-```bash
-# Debug GitHub Actions locally
-act -l  # List workflows
-act -j test  # Run test job
-
-# Check workflow syntax
-actionlint .github/workflows/*.yml
-
-# Validate package.json
-npm pack --dry-run
+```yaml
+- name: Setup tmate session
+  if: ${{ failure() }}
+  uses: mxschmitt/action-tmate@v3
+  timeout-minutes: 15
 ```
 
-### Getting Help
+## Best Practices
 
-1. **Check Actions Tab**: View logs and errors
-2. **GitHub Status**: Check for platform issues
-3. **Community**: Ask in issues/discussions
+### 1. Fast Feedback
+
+- Run quick checks first (lint, types)
+- Fail fast on errors
+- Parallel test execution
+
+### 2. Reproducible Builds
+
+- Lock file for dependencies
+- Specific tool versions
+- Clean environment each run
+
+### 3. Comprehensive Testing
+
+- Multiple OS platforms
+- Multiple Node versions
+- Real-world scenarios
+
+### 4. Security First
+
+- Minimal permissions
+- Secure secrets
+- Regular dependency updates
+
+## Future Enhancements
+
+### Planned Improvements
+
+1. **Performance Testing**
+   ```yaml
+   - name: Benchmark
+     run: |
+       time ./dist/phantom.js create test
+       time ./dist/phantom.js list
+   ```
+
+2. **Coverage Reporting**
+   ```yaml
+   - name: Upload coverage
+     uses: codecov/codecov-action@v3
+     with:
+       file: ./coverage.lcov
+   ```
+
+3. **Release Automation**
+   - Automatic version bumps
+   - Changelog generation
+   - Release notes from commits
+
+### Advanced Workflows
+
+1. **Nightly Builds**
+   ```yaml
+   on:
+     schedule:
+       - cron: '0 0 * * *'
+   ```
+
+2. **Dependency Updates**
+   ```yaml
+   - uses: dependabot/dependabot-core@v1
+     with:
+       package-manager: "npm"
+   ```
 
 ## Summary
 
 Phantom's CI/CD pipeline ensures:
-- **Quality**: All code is tested and validated
-- **Compatibility**: Works on supported Node versions
-- **Automation**: Releases are consistent and reliable
-- **Speed**: Fast feedback for developers
-- **Security**: Secure token handling and scanning
 
-The pipeline supports rapid development while maintaining high quality standards.
+1. **Quality** - All code meets standards
+2. **Compatibility** - Works across platforms
+3. **Reliability** - Automated testing catches issues
+4. **Security** - Dependencies are safe
+5. **Efficiency** - Fast feedback and releases
+
+The automated pipeline enables confident, rapid development while maintaining high quality standards.

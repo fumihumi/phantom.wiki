@@ -1,310 +1,354 @@
 # Testing Strategy
 
-This document outlines Phantom's comprehensive testing approach, principles, and practices.
+This document outlines Phantom's comprehensive testing approach and philosophy.
 
 ## Testing Philosophy
 
-### Principles
+Phantom follows these core testing principles:
 
-1. **Test Everything That Can Break**: Focus on business logic and integration points
-2. **Fast Feedback**: Tests should run quickly to encourage frequent execution
-3. **Isolation**: Tests should not depend on external state or other tests
-4. **Clarity**: Test names should clearly describe what they verify
-5. **Maintainability**: Tests should be as maintainable as production code
+1. **Test Behavior, Not Implementation** - Focus on what the code does, not how
+2. **Fast Feedback** - Tests should run quickly to encourage frequent execution
+3. **Isolation** - Tests should not depend on external state or other tests
+4. **Clarity** - Test failures should clearly indicate what's broken
+5. **Confidence** - Tests should give confidence in code correctness
 
-### Test Pyramid
+## Testing Stack
 
-```mermaid
-graph TD
-    subgraph "Test Distribution"
-        Unit[Unit Tests - 70%]
-        Integration[Integration Tests - 25%]
-        E2E[End-to-End Tests - 5%]
-    end
-    
-    Unit --> Integration
-    Integration --> E2E
+### Test Runner
+
+Source: [package.json#L15](https://github.com/aku11i/phantom/blob/main/package.json#L15)
+
+Phantom uses Node.js's built-in test runner:
+
+```bash
+node --test
 ```
 
-## Testing Framework
-
-### Node.js Built-in Test Runner
-
-Phantom uses Node.js's native test runner (available in Node.js 22+):
-
-```typescript
-import { test, describe, it, mock } from "node:test";
-import assert from "node:assert/strict";
-```
-
-**Benefits**:
-- Zero test dependencies
+Benefits:
+- Zero dependencies
+- Fast execution
+- Native TypeScript support
 - Built-in mocking capabilities
 - Parallel test execution
-- Native TypeScript support
 
-**Source**: All `*.test.ts` files in the repository
+### Testing Tools
+
+- **Node.js Test Runner** - Test execution and assertions
+- **Mock Module API** - Native module mocking
+- **TypeScript** - Type-safe test code
+- **No External Frameworks** - Simplicity and speed
 
 ## Test Organization
 
 ### File Structure
 
-Tests live alongside source files:
+Tests are co-located with source files:
+
 ```
 src/
 ├── core/
 │   ├── worktree/
 │   │   ├── create.ts
-│   │   ├── create.test.ts    # Unit tests for create
-│   │   ├── validate.ts
-│   │   └── validate.test.ts  # Unit tests for validate
-│   └── git/
-│       ├── executor.ts
-│       └── executor.test.ts  # Unit tests for executor
+│   │   ├── create.test.ts      # Unit tests
+│   │   ├── delete.ts
+│   │   └── delete.test.ts
+│   ├── git/
+│   │   ├── executor.ts
+│   │   └── executor.test.ts
+│   └── process/
+│       ├── exec.ts
+│       └── exec.test.ts
 ```
 
-### Test Naming Conventions
+Benefits:
+- Easy to find tests
+- Encourages testing
+- Simplifies imports
+- Clear relationships
+
+### Test File Naming
+
+- **Pattern**: `<module>.test.ts`
+- **Location**: Same directory as source
+- **Execution**: Automatically discovered by test runner
+
+## Test Categories
+
+### 1. Unit Tests
+
+**Purpose**: Test individual functions and modules in isolation
+
+**Characteristics**:
+- Mock all external dependencies
+- Test pure functions directly
+- Fast execution (< 10ms per test)
+- High code coverage
+
+**Example Structure**:
 
 ```typescript
-// Function tests
-test("createWorktree creates new worktree with branch", async () => {});
-test("createWorktree returns error when branch exists", async () => {});
+import { describe, it, beforeEach, mock } from "node:test";
+import assert from "node:assert";
 
-// Class tests
-describe("GitExecutor", () => {
-  test("exec returns stdout on success", async () => {});
-  test("exec returns error on non-zero exit", async () => {});
+describe("createWorktree", () => {
+  beforeEach(() => {
+    // Setup mocks
+  });
+
+  it("should create worktree with valid name", async () => {
+    // Test implementation
+  });
+
+  it("should fail with invalid name", async () => {
+    // Test error cases
+  });
 });
 ```
 
-## Testing Patterns
+### 2. Integration Tests
+
+**Purpose**: Test interaction between modules
+
+**Characteristics**:
+- Limited mocking (only external systems)
+- Test module boundaries
+- Verify data flow
+- Medium execution time
+
+**Current Status**: Primarily unit tests with some integration aspects
+
+### 3. End-to-End Tests
+
+**Purpose**: Test complete user workflows
+
+**Characteristics**:
+- No mocking
+- Real Git operations
+- Full command execution
+- Slower execution
+
+**Current Status**: Not implemented (future consideration)
+
+## Mocking Strategy
+
+### Module Mocking
+
+Source: Various test files like [create.test.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/create.test.ts)
+
+Phantom uses Node.js's native module mocking:
+
+```typescript
+import { mock } from "node:test";
+
+// Mock file system
+mock.module("node:fs/promises", {
+  namedExports: {
+    mkdir: mock.fn(() => Promise.resolve()),
+    access: mock.fn(() => Promise.reject(new Error("Not found")))
+  }
+});
+
+// Mock child process
+mock.module("node:child_process", {
+  namedExports: {
+    spawn: mock.fn(() => mockProcess)
+  }
+});
+```
+
+### Mock Patterns
+
+#### 1. Git Command Mocking
+
+```typescript
+const mockGitExecutor = {
+  execute: mock.fn((args: string[]) => {
+    if (args[0] === "worktree" && args[1] === "list") {
+      return Result.ok("worktree /path/to/main\nHEAD abc123");
+    }
+    return Result.error(new Error("Command failed"));
+  })
+};
+```
+
+#### 2. File System Mocking
+
+```typescript
+const mockFs = {
+  access: mock.fn(async (path: string) => {
+    if (path === "/tmp/phantom/repo") {
+      throw new Error("ENOENT");
+    }
+  }),
+  mkdir: mock.fn(async () => {})
+};
+```
+
+#### 3. Process Mocking
+
+```typescript
+const mockProcess = {
+  stdout: { on: mock.fn() },
+  stderr: { on: mock.fn() },
+  on: mock.fn((event, callback) => {
+    if (event === "exit") {
+      callback(0);
+    }
+  })
+};
+```
+
+## Test Patterns
 
 ### 1. Result Type Testing
 
 Test both success and failure paths:
 
 ```typescript
-test("validates worktree name successfully", () => {
-  const result = validateWorktreeName("feature-branch");
-  assert.ok(result.ok);
-  assert.equal(result.value, "feature-branch");
+it("should return ok result on success", async () => {
+  const result = await createWorktree("feature");
+  assert.strictEqual(result.ok, true);
+  if (result.ok) {
+    assert.strictEqual(result.value.name, "feature");
+  }
 });
 
-test("rejects worktree name with slash", () => {
-  const result = validateWorktreeName("feature/branch");
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /invalid character/i);
-});
-```
-
-### 2. Mock Patterns
-
-#### Module Mocking
-
-```typescript
-import { mock } from "node:test";
-
-// Mock entire module
-mock.module("../git/executor", {
-  namedExports: {
-    gitExecutor: {
-      exec: async (args: string[]) => {
-        if (args[0] === "worktree" && args[1] === "add") {
-          return Result.ok("Preparing worktree");
-        }
-        return Result.err(new Error("Command failed"));
-      }
-    }
+it("should return error result on failure", async () => {
+  const result = await createWorktree("../invalid");
+  assert.strictEqual(result.ok, false);
+  if (!result.ok) {
+    assert.match(result.error.message, /invalid/i);
   }
 });
 ```
 
-#### Function Mocking
+### 2. Error Scenario Testing
+
+Test various error conditions:
 
 ```typescript
-test("handles git failure", async (t) => {
-  const mockExec = t.mock.fn(() => 
-    Promise.resolve(Result.err(new Error("Git error")))
+describe("error handling", () => {
+  it("should handle git command failure", async () => {
+    mockGit.execute.mockReturnValue(
+      Result.error(new Error("Git failed"))
+    );
+    
+    const result = await operation();
+    assert.strictEqual(result.ok, false);
+  });
+
+  it("should handle file system errors", async () => {
+    mockFs.access.mockRejectedValue(new Error("Permission denied"));
+    
+    const result = await operation();
+    assert.strictEqual(result.ok, false);
+  });
+});
+```
+
+### 3. Mock Verification
+
+Verify correct external calls:
+
+```typescript
+it("should call git with correct arguments", async () => {
+  await createWorktree("feature", "main");
+  
+  assert.strictEqual(mockGit.execute.mock.calls.length, 1);
+  assert.deepStrictEqual(
+    mockGit.execute.mock.calls[0].arguments[0],
+    ["worktree", "add", "--detach", "/tmp/phantom/repo/feature", "main"]
   );
-  
-  // Replace function for this test
-  t.mock.method(gitExecutor, "exec", mockExec);
-  
-  const result = await createWorktree("test");
-  assert.ok(!result.ok);
-  assert.equal(mockExec.mock.calls.length, 1);
 });
 ```
-
-### 3. Integration Test Patterns
-
-Test complete workflows with minimal mocking:
-
-```typescript
-test("create handler integrates with core logic", async (t) => {
-  // Mock only external dependencies (Git, filesystem)
-  mock.module("../../core/git/executor", {
-    namedExports: { gitExecutor: mockGitExecutor }
-  });
-  
-  // Test through handler layer
-  await createHandler.execute({
-    name: "feature-test",
-    options: {}
-  });
-  
-  // Verify complete flow
-  assert.equal(mockOutput.success.mock.calls.length, 1);
-});
-```
-
-### 4. Error Scenario Testing
-
-```typescript
-describe("Error handling", () => {
-  test("handles git command not found", async () => {
-    const error = new Error("git: command not found");
-    error.code = "ENOENT";
-    
-    mock.module("child_process", {
-      spawn: () => {
-        throw error;
-      }
-    });
-    
-    const result = await gitExecutor.exec(["status"]);
-    assert.ok(!result.ok);
-    assert.match(result.error.message, /git.*not found/);
-  });
-});
-```
-
-## Test Categories
-
-### Unit Tests
-
-**Purpose**: Test individual functions and classes in isolation
-
-**Characteristics**:
-- Mock all dependencies
-- Test single responsibility
-- Fast execution (<10ms per test)
-- Pure logic testing
-
-**Example**: [src/core/worktree/validate.test.ts](https://github.com/aku11i/phantom/blob/main/src/core/worktree/validate.test.ts)
-
-```typescript
-test("sanitizeBranchName converts slashes to dashes", () => {
-  assert.equal(sanitizeBranchName("feature/new-api"), "feature-new-api");
-  assert.equal(sanitizeBranchName("fix/bug/123"), "fix-bug-123");
-});
-```
-
-### Integration Tests
-
-**Purpose**: Test module interactions and workflows
-
-**Characteristics**:
-- Mock only external systems (Git, filesystem)
-- Test multiple modules together
-- Verify data flow
-- Medium execution time (<100ms per test)
-
-**Example**: [src/cli/handlers/create.test.ts](https://github.com/aku11i/phantom/blob/main/src/cli/handlers/create.test.ts)
-
-```typescript
-test("create command full workflow", async () => {
-  // Setup mocks for Git
-  mockGitExecutor.exec.mockImplementation(async (args) => {
-    if (args[0] === "checkout" && args[1] === "-b") {
-      return Result.ok("Switched to new branch");
-    }
-    // ... other git commands
-  });
-  
-  // Execute command
-  await createHandler.execute({ name: "test-branch" });
-  
-  // Verify integration
-  assert.ok(mockOutput.success.called);
-  assert.equal(mockGitExecutor.exec.callCount, 2);
-});
-```
-
-### End-to-End Tests (Planned)
-
-**Purpose**: Test complete user workflows
-
-**Characteristics**:
-- No mocking
-- Real Git operations in temp directories
-- Full command execution
-- Slower execution (>1s per test)
 
 ## Test Data Management
 
-### Fixtures
+### Test Fixtures
 
-Store test data in dedicated files:
+Common test data patterns:
 
 ```typescript
-// test-fixtures/git-worktree-output.ts
-export const WORKTREE_LIST_OUTPUT = `
-worktree /path/to/repo
+const fixtures = {
+  validWorktree: {
+    name: "feature-test",
+    branch: "main",
+    path: "/tmp/phantom/repo/feature-test"
+  },
+  
+  gitWorktreeList: `worktree /path/to/main
 HEAD abc123
 branch refs/heads/main
 
-worktree /path/to/.git/phantom/worktrees/feature
+worktree /tmp/phantom/repo/feature
 HEAD def456
-branch refs/heads/feature
-`.trim();
+branch refs/heads/feature`,
+
+  invalidNames: [
+    "",
+    ".",
+    "..",
+    "../escape",
+    "with/slash",
+    "with space"
+  ]
+};
 ```
 
-### Builders
+### Test Helpers
 
-Create test data with builder patterns:
+Reusable test utilities:
 
 ```typescript
-class WorktreeBuilder {
-  private worktree = {
-    name: "test",
-    path: "/test/path",
-    branch: "test",
-    current: false
+function createMockGitExecutor(responses: Record<string, Result<string>>) {
+  return {
+    execute: mock.fn((args: string[]) => {
+      const key = args.join(" ");
+      return responses[key] || Result.error(new Error("Not mocked"));
+    })
   };
-  
-  withName(name: string) {
-    this.worktree.name = name;
-    return this;
-  }
-  
-  build() {
-    return this.worktree;
-  }
+}
+
+function assertResultOk<T>(result: Result<T>): asserts result is { ok: true; value: T } {
+  assert.strictEqual(result.ok, true, "Expected ok result");
 }
 ```
 
-## Mocking Strategy
+## Coverage Strategy
 
-### What to Mock
+### Coverage Goals
 
-1. **External Systems**:
-   - Git commands
-   - File system operations
-   - Process spawning
-   - Environment variables
+- **Target**: 80%+ code coverage
+- **Focus**: Critical paths and error handling
+- **Exclude**: Simple getters/setters, type definitions
 
-2. **Time-Dependent Operations**:
-   - Timestamps
-   - Timeouts
-   - Date operations
+### Coverage Measurement
 
-### What NOT to Mock
+```bash
+# Run tests with coverage
+node --test --experimental-test-coverage
 
-1. **Business Logic**: Test real implementations
-2. **Data Transformations**: Use real functions
-3. **Validation**: Test actual validation logic
-4. **Result Types**: Use real Result implementation
+# Generate coverage report
+node --test --experimental-test-coverage --test-reporter=lcov
+```
+
+### Coverage Priorities
+
+1. **High Priority**:
+   - Core business logic
+   - Error handling paths
+   - Data transformations
+   - Validation logic
+
+2. **Medium Priority**:
+   - CLI handlers
+   - Output formatting
+   - Helper utilities
+
+3. **Low Priority**:
+   - Simple wrappers
+   - Type definitions
+   - Constants
 
 ## Test Execution
 
@@ -314,121 +358,141 @@ class WorktreeBuilder {
 # Run all tests
 pnpm test
 
-# Run tests in watch mode
-pnpm test -- --watch
-
 # Run specific test file
-pnpm test src/core/worktree/create.test.ts
+node --test src/core/worktree/create.test.ts
 
-# Run with coverage (if configured)
-pnpm test -- --experimental-test-coverage
+# Run with watch mode
+node --test --watch
+
+# Run with coverage
+node --test --experimental-test-coverage
 ```
 
-### CI Pipeline
+### CI/CD Integration
 
-Tests run automatically on:
+Source: GitHub Actions workflow
+
+Tests run on:
 - Every push
-- Pull requests
-- Multiple Node.js versions (22, 24)
+- Every pull request
+- Multiple Node.js versions (v22, v24)
+- Multiple operating systems
 
-Source: [.github/workflows/test.yml](https://github.com/aku11i/phantom/blob/main/.github/workflows/test.yml)
+## Test Quality Guidelines
 
-## Test Quality Metrics
+### Good Test Characteristics
 
-### Coverage Goals
+1. **Independent** - No dependency on other tests
+2. **Repeatable** - Same result every time
+3. **Self-Validating** - Clear pass/fail
+4. **Timely** - Written with the code
+5. **Focused** - Test one thing
 
-- **Overall**: >80%
-- **Core Logic**: >90%
-- **Critical Paths**: 100%
-- **Error Handling**: 100%
-
-### Test Characteristics
-
-Good tests should be:
-- **Fast**: <10ms for unit tests
-- **Isolated**: No shared state
-- **Repeatable**: Same result every time
-- **Self-Checking**: Clear assertions
-- **Timely**: Written with the code
-
-## Common Testing Patterns
-
-### Testing Async Operations
+### Test Naming Conventions
 
 ```typescript
-test("async operation completes", async () => {
-  const result = await someAsyncOperation();
-  assert.ok(result.ok);
-});
+// Good: Descriptive behavior
+it("should create worktree with custom branch name")
+it("should return error when name contains invalid characters")
+it("should cleanup resources on failure")
+
+// Bad: Implementation focused
+it("should call git command")
+it("should set property")
+it("should work")
 ```
 
-### Testing Error Messages
+### Assertion Best Practices
 
 ```typescript
-test("provides helpful error message", () => {
-  const result = validateWorktreeName("");
-  assert.ok(!result.ok);
-  assert.match(result.error.message, /cannot be empty/i);
-});
-```
+// Good: Specific assertions
+assert.strictEqual(result.ok, true);
+assert.strictEqual(worktree.name, "feature");
+assert.match(error.message, /already exists/);
 
-### Testing Side Effects
-
-```typescript
-test("sets environment variables", async (t) => {
-  const mockSpawn = t.mock.fn();
-  t.mock.method(childProcess, "spawn", mockSpawn);
-  
-  await spawnShell("test");
-  
-  const [, , options] = mockSpawn.mock.calls[0].arguments;
-  assert.equal(options.env.PHANTOM, "1");
-  assert.equal(options.env.PHANTOM_NAME, "test");
-});
+// Bad: Generic assertions
+assert(result.ok);
+assert(worktree);
+assert(error);
 ```
 
 ## Debugging Tests
 
-### Techniques
+### Test Isolation
 
-1. **Console Logging**: Temporary debugging
-   ```typescript
-   console.log("Result:", result);
-   ```
+```typescript
+// Use beforeEach for clean state
+beforeEach(() => {
+  mock.module("node:fs/promises", {
+    namedExports: createMockFs()
+  });
+});
 
-2. **Debugger**: Node.js debugging
-   ```bash
-   node --inspect-brk --test src/core/worktree/create.test.ts
-   ```
+// Clean up after tests
+afterEach(() => {
+  mock.reset();
+});
+```
 
-3. **Verbose Output**: See all test output
-   ```bash
-   pnpm test -- --test-reporter=spec
-   ```
+### Debug Output
 
-## Best Practices
+```typescript
+// Temporary debug logging
+it("should handle complex scenario", async () => {
+  const result = await operation();
+  
+  // Debug output
+  console.log("Result:", JSON.stringify(result, null, 2));
+  console.log("Mock calls:", mockGit.execute.mock.calls);
+  
+  assert.strictEqual(result.ok, true);
+});
+```
 
-1. **Test Behavior, Not Implementation**: Focus on what, not how
-2. **Use Descriptive Names**: Test names are documentation
-3. **One Assertion Per Test**: Keep tests focused
-4. **DRY Principles**: Extract common setup
-5. **Test Edge Cases**: Empty inputs, errors, boundaries
-6. **Maintain Tests**: Refactor tests with code
+## Future Testing Enhancements
 
-## Future Improvements
+### 1. Property-Based Testing
 
-1. **Property-Based Testing**: Generate test cases
-2. **Mutation Testing**: Verify test effectiveness
-3. **Performance Testing**: Benchmark critical paths
-4. **Visual Testing**: For CLI output formatting
-5. **Contract Testing**: For Git integration
+Generate random valid/invalid inputs:
+
+```typescript
+it("should handle any valid worktree name", () => {
+  for (const name of generateValidNames()) {
+    const result = validateWorktreeName(name);
+    assert.strictEqual(result.ok, true);
+  }
+});
+```
+
+### 2. Mutation Testing
+
+Verify test quality by mutating code:
+- Change operators
+- Modify constants
+- Remove statements
+
+### 3. Performance Testing
+
+Add benchmarks for critical paths:
+
+```typescript
+it("should complete within performance budget", async () => {
+  const start = performance.now();
+  await operation();
+  const duration = performance.now() - start;
+  
+  assert(duration < 100, `Operation took ${duration}ms`);
+});
+```
 
 ## Summary
 
 Phantom's testing strategy ensures:
-- **Reliability**: Comprehensive test coverage
-- **Maintainability**: Clear, organized tests
-- **Development Speed**: Fast feedback loops
-- **Confidence**: Tests catch regressions early
 
-The combination of Node.js's built-in test runner, Result types, and strategic mocking creates a robust testing environment that supports rapid development while maintaining code quality.
+1. **Reliability** - Comprehensive test coverage
+2. **Maintainability** - Clear, focused tests
+3. **Speed** - Fast test execution
+4. **Confidence** - Thorough error testing
+5. **Simplicity** - Native tools, no complexity
+
+The focus on isolated unit tests with native Node.js tooling creates a robust, fast, and maintainable test suite.

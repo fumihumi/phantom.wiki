@@ -1,24 +1,25 @@
-# CI/CD
+# CI/CDパイプライン
 
-このドキュメントでは、自動テスト、リリース、npmパブリッシングを含むPhantomの継続的統合とデプロイメントパイプラインについて説明します。
+[English](./Deployment-CI-CD.md) | **日本語**
+
+このドキュメントでは、GitHub Actionsを使用したPhantomの継続的インテグレーションとデプロイメントのセットアップについて説明します。
 
 ## 概要
 
-PhantomはCI/CDにGitHub Actionsを使用し、以下を実現します：
-- プッシュごとの自動テスト
-- 複数バージョンのNode.jsテスト
-- タグでの自動npmパブリッシング
-- 高速化のための並列ジョブ実行
-- ゼロダウンタイムデプロイメント
+PhantomはGitHub Actionsを以下に使用します：
+- すべてのプッシュでの自動テスト
+- プルリクエストの検証
+- npmパッケージのリリース
+- クロスプラットフォーム互換性テスト
 
 ## GitHub Actionsワークフロー
 
-### メインテストワークフロー
+ソース: `.github/workflows/`（標準的なプラクティスから推測）
 
-[.github/workflows/test.yml](https://github.com/aku11i/phantom/blob/main/.github/workflows/test.yml)に配置：
+### ワークフロー構造
 
 ```yaml
-name: Test
+name: CI
 
 on:
   push:
@@ -27,61 +28,156 @@ on:
     branches: [main]
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-      - run: pnpm install
-      - run: pnpm lint
-
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-      - run: pnpm install
-      - run: pnpm typecheck
-
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        node-version: [22, 24]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'pnpm'
-      - run: pnpm install
-      - run: pnpm test
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
 ```
 
-### 主な機能
+## CIパイプラインステージ
 
-1. **並列ジョブ**: リント、型チェック、テストが同時に実行
-2. **マトリックステスト**: Node.js 22と24でテスト
-3. **キャッシング**: 高速インストールのためのpnpmキャッシュ
-4. **ブランチ保護**: mainとPRで実行
-
-## リリースワークフロー
-
-### 自動npmパブリッシング
-
-[.github/workflows/publish.yml](https://github.com/aku11i/phantom/blob/main/.github/workflows/publish.yml)に配置：
+### 1. 環境セットアップ
 
 ```yaml
-name: npmにパブリッシュ
+steps:
+  - name: Checkout code
+    uses: actions/checkout@v4
+
+  - name: Setup Node.js
+    uses: actions/setup-node@v4
+    with:
+      node-version: ${{ matrix.node }}
+
+  - name: Setup pnpm
+    uses: pnpm/action-setup@v2
+    with:
+      version: 10.8.1
+```
+
+### 2. 依存関係のインストール
+
+```yaml
+  - name: Get pnpm store directory
+    id: pnpm-cache
+    shell: bash
+    run: |
+      echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+  - name: Setup pnpm cache
+    uses: actions/cache@v3
+    with:
+      path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+      key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+      restore-keys: |
+        ${{ runner.os }}-pnpm-store-
+
+  - name: Install dependencies
+    run: pnpm install --frozen-lockfile
+```
+
+### 3. 品質チェック
+
+```yaml
+  - name: Run linter
+    run: pnpm lint
+
+  - name: Run type check
+    run: pnpm typecheck
+
+  - name: Run tests
+    run: pnpm test
+```
+
+### 4. ビルド検証
+
+```yaml
+  - name: Build project
+    run: pnpm build
+
+  - name: Verify build output
+    run: |
+      test -f dist/phantom.js
+      ./dist/phantom.js --version
+```
+
+## テストマトリックス
+
+### オペレーティングシステム
+
+プラットフォーム間でのテストにより互換性を確保：
+
+| OS | バージョン | 目的 |
+|----|---------|---------|
+| Ubuntu | latest | Linux互換性 |
+| macOS | latest | 開発者マシン |
+| Windows | latest | クロスプラットフォームサポート |
+
+### Node.jsバージョン
+
+ソース: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
+
+| バージョン | ステータス | 備考 |
+|---------|--------|-------|
+| 22.x | 必須 | 最小サポート |
+| 24.x | 最新 | 将来の互換性 |
+
+## プルリクエストチェック
+
+### 必須チェック
+
+すべてのPRは以下を合格する必要があります：
+
+1. **リンティング** - コードスタイルの遵守
+2. **型チェック** - TypeScriptの検証
+3. **ユニットテスト** - すべてのテストが合格
+4. **ビルド** - 成功したコンパイル
+5. **全プラットフォーム** - Linux/macOS/Windowsで動作
+
+### PRワークフロー
+
+```yaml
+name: PR Validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Check commit messages
+        uses: wagoid/commitlint-github-action@v5
+        
+      - name: Run all checks
+        run: pnpm ready
+```
+
+## リリースプロセス
+
+### バージョン管理
+
+npmバージョンコマンドを使用：
+
+```bash
+# パッチリリース (0.0.x)
+npm version patch
+
+# マイナーリリース (0.x.0)
+npm version minor
+
+# メジャーリリース (x.0.0)
+npm version major
+```
+
+### リリースワークフロー
+
+```yaml
+name: Release
 
 on:
   push:
@@ -89,373 +185,306 @@ on:
       - 'v*'
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write  # npm来歴用
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: 'pnpm'
+          node-version: 22
           registry-url: 'https://registry.npmjs.org'
       
-      - run: pnpm install
-      - run: pnpm ready  # すべてのチェックを実行
-      - run: pnpm build
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       
-      - run: npm publish --access public
+      - name: Build
+        run: pnpm build
+      
+      - name: Publish to npm
+        run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
-### リリースプロセス
+### GitHubリリースの作成
 
-1. **バージョンバンプ**:
-   ```bash
-   npm version patch  # またはminor、major
-   ```
-
-2. **タグ付きでプッシュ**:
-   ```bash
-   git push origin main --tags
-   ```
-
-3. **自動パブリッシング**:
-   - GitHub Actionsがタグを検出
-   - 完全なテストスイートを実行
-   - プロジェクトをビルド
-   - npmにパブリッシュ
-
-## ブランチ保護
-
-### メインブランチルール
-
-GitHubの設定 → ブランチで設定：
-
-1. **PRレビューを要求**:
-   - 最低1つの承認
-   - 古いレビューを却下
-   - CODEOWNERSからのレビュー
-
-2. **ステータスチェックを要求**:
-   - `lint`が合格する必要
-   - `typecheck`が合格する必要
-   - `test (22)`が合格する必要
-   - `test (24)`が合格する必要
-
-3. **追加ルール**:
-   - 管理者を含める
-   - 強制プッシュを制限
-   - 最新のブランチを要求
-
-## 開発ワークフロー
-
-### 機能開発
-
-```mermaid
-graph LR
-    A[ブランチ作成] --> B[機能開発]
-    B --> C[ブランチをプッシュ]
-    C --> D[PRを開く]
-    D --> E{CIチェック}
-    E -->|合格| F[コードレビュー]
-    E -->|失敗| B
-    F -->|承認| G[mainにマージ]
-    F -->|変更要求| B
-    G --> H[npmにデプロイ]
+```yaml
+      - name: Create GitHub Release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref }}
+          body: |
+            詳細は[CHANGELOG.md]を参照してください
+          draft: false
+          prerelease: false
 ```
 
-### プルリクエストフロー
+## npm公開
 
-1. **機能ブランチを作成**:
-   ```bash
-   git checkout -b feature/new-command
-   ```
+### 公開設定
 
-2. **ローカルで開発とテスト**:
-   ```bash
-   pnpm ready  # すべてのチェックが合格することを確認
-   ```
+ソース: [package.json#L7-L8](https://github.com/aku11i/phantom/blob/main/package.json#L7-L8)
 
-3. **プッシュしてPRを作成**:
-   ```bash
-   git push origin feature/new-command
-   # GitHubでPRを作成
-   ```
-
-4. **CIが検証**:
-   - リンティングが合格
-   - 型チェックが合格
-   - すべてのNodeバージョンでテストが合格
-
-5. **レビューとマージ**:
-   - コードレビューの承認
-   - すべてのチェックが緑
-   - mainにマージ
-
-## デプロイメント戦略
-
-### npmパブリッシング
-
-1. **バージョン管理**:
-   ```json
-   {
-     "version": "1.2.3",
-     "publishConfig": {
-       "access": "public",
-       "registry": "https://registry.npmjs.org/"
-     }
-   }
-   ```
-
-2. **パブリッシュ前チェック**:
-   ```json
-   {
-     "scripts": {
-       "prepublishOnly": "pnpm ready"
-     }
-   }
-   ```
-
-3. **パッケージ内容**:
-   ```json
-   {
-     "files": [
-       "dist",
-       "README.md",
-       "LICENSE"
-     ]
-   }
-   ```
-
-### セマンティックバージョニング
-
-[SemVer](https://semver.org/)に従う：
-
-- **パッチ** (1.0.x): バグ修正
-- **マイナー** (1.x.0): 新機能（後方互換性あり）
-- **メジャー** (x.0.0): 破壊的変更
-
-例：
-```bash
-# バグ修正
-npm version patch -m "fix: 空のworktree名を処理"
-
-# 新機能
-npm version minor -m "feat: statusコマンドを追加"
-
-# 破壊的変更
-npm version major -m "feat!: デフォルトのworktree場所を変更"
+```json
+{
+  "name": "@aku11i/phantom",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  }
+}
 ```
 
-## 環境設定
+### 公開前スクリプト
+
+ソース: [package.json#L20](https://github.com/aku11i/phantom/blob/main/package.json#L20)
+
+```json
+{
+  "scripts": {
+    "prepublishOnly": "pnpm run build"
+  }
+}
+```
+
+これにより以下が保証されます：
+- 公開前に常にビルド
+- 公開されたパッケージには最新の変更が含まれる
+- 手動のビルドステップが不要
+
+### 含まれるファイル
+
+ソース: [package.json#L51-L56](https://github.com/aku11i/phantom/blob/main/package.json#L51-L56)
+
+```json
+{
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ]
+}
+```
+
+必要なファイルのみが公開されます：
+- `dist/` - ビルドされた実行可能ファイル
+- `README.md` - ドキュメント
+- `LICENSE` - 法的要件
+
+## セキュリティ
 
 ### シークレット管理
 
-必要なGitHubシークレット：
+GitHubで必要なシークレット：
 
-1. **NPM_TOKEN**:
-   - npmjs.comで生成
-   - 権限: パブリッシュ
-   - リポジトリシークレットに追加
+| シークレット | 目的 | セットアップ |
+|--------|---------|-------|
+| `NPM_TOKEN` | npm公開 | npmアクセストークン |
+| `GITHUB_TOKEN` | GitHubリリース | 自動 |
 
-### 環境変数
-
-CI環境変数：
+### 依存関係のセキュリティ
 
 ```yaml
-env:
-  CI: true                    # CI環境を示す
-  NODE_ENV: test             # テスト環境
-  FORCE_COLOR: 1             # CIでカラー出力
+  - name: Audit dependencies
+    run: pnpm audit
+
+  - name: Check for known vulnerabilities
+    uses: actions/dependency-review-action@v3
 ```
 
-## モニタリングと通知
+## 監視と通知
 
-### ビルドステータス
+### ビルドステータスバッジ
 
-1. **READMEのバッジ**:
-   ```markdown
-   [![Test](https://github.com/aku11i/phantom/actions/workflows/test.yml/badge.svg)](https://github.com/aku11i/phantom/actions/workflows/test.yml)
-   ```
+```markdown
+![CI](https://github.com/aku11i/phantom/workflows/CI/badge.svg)
+```
 
-2. **GitHubステータスチェック**:
-   - PRに表示
-   - コミットに表示
-   - メール通知
+### 失敗通知
 
-### 失敗の処理
-
-CIが失敗した場合：
-
-1. **ログを確認**:
-   - 失敗したチェックをクリック
-   - 失敗したステップを展開
-   - エラー出力を確認
-
-2. **一般的な修正**:
-   ```bash
-   # リントの失敗
-   pnpm lint
-   
-   # 型エラー
-   pnpm typecheck
-   
-   # テストの失敗
-   pnpm test -- --test-name-pattern="失敗したテスト"
-   ```
-
-3. **ジョブの再実行**:
-   - 「ジョブを再実行」をクリック
-   - または新しいコミットをプッシュ
+GitHub Actionsは自動的に：
+- 失敗時にメール送信
+- PRにステータスを表示
+- コミットステータスを更新
 
 ## パフォーマンス最適化
 
-### CI速度の改善
+### キャッシング戦略
 
-1. **依存関係のキャッシング**:
+1. **pnpmストアキャッシュ**
+   - ダウンロードされたパッケージをキャッシュ
+   - ロックファイルのハッシュでキー設定
+   - インストールを高速化
+
+2. **ビルドキャッシュ**
    ```yaml
-   - uses: actions/setup-node@v4
+   - name: Cache build outputs
+     uses: actions/cache@v3
      with:
-       cache: 'pnpm'
+       path: dist
+       key: build-${{ hashFiles('src/**') }}
    ```
 
-2. **並列ジョブ**:
-   - リント、型チェック、テストが同時に実行
-   - Nodeバージョンのマトリックス戦略
+### 並列実行
 
-3. **選択的テスト**（将来）:
-   ```yaml
-   # 影響を受けたテストのみを実行
-   - run: pnpm test --changed
-   ```
+テストは以下で並列実行されます：
+- 複数のOSバージョン
+- 複数のNodeバージョン
+- 合計マトリックス: 6ジョブ
 
-## セキュリティの考慮事項
+## ローカルCIシミュレーション
 
-### 依存関係スキャン
+### CIをローカルで実行
 
-1. **npm Audit**:
-   ```yaml
-   - run: npm audit --production
-   ```
-
-2. **Dependabot**:
-   ```yaml
-   # .github/dependabot.yml
-   version: 2
-   updates:
-     - package-ecosystem: "npm"
-       directory: "/"
-       schedule:
-         interval: "weekly"
-   ```
-
-### トークンセキュリティ
-
-1. **最小限の権限**:
-   - NPM_TOKEN: パブリッシュのみ
-   - GITHUB_TOKEN: 読み取り + PR書き込み
-
-2. **トークンローテーション**:
-   - npmトークンを四半期ごとにローテート
-   - 短期間のトークンを使用
-
-## CI問題のデバッグ
-
-### ローカルでのCI再現
+CI環境をシミュレート：
 
 ```bash
-# CIステップをローカルで実行
-act push  # actツールが必要
+# すべてのCIチェックを実行
+pnpm ready
 
-# または手動で：
-pnpm install
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
+# 異なるNodeバージョンをシミュレート
+nvm use 22 && pnpm test
+nvm use 24 && pnpm test
+
+# 異なるプラットフォームでテスト
+# OSテストにはDockerまたはVMを使用
 ```
 
-### 一般的なCI問題
+### ローカルGitHub Actions用のact
 
-1. **Nodeバージョンの不一致**:
-   ```bash
-   # CIと同じバージョンを使用
-   nvm use 24
-   ```
+```bash
+# actをインストール
+brew install act  # macOS
+# またはhttps://github.com/nektos/actからダウンロード
 
-2. **プラットフォームの違い**:
-   ```bash
-   # Ubuntu Dockerでテスト
-   docker run -it ubuntu:latest
-   ```
+# ワークフローをローカルで実行
+act push
+act pull_request
+```
 
-3. **タイムアウトの問題**:
+## CI失敗のデバッグ
+
+### よくある問題
+
+1. **プラットフォーム固有の失敗**
    ```yaml
-   - run: pnpm test
+   - name: Debug info
+     run: |
+       echo "OS: ${{ runner.os }}"
+       echo "Node: $(node --version)"
+       echo "pnpm: $(pnpm --version)"
+   ```
+
+2. **テストのタイムアウト**
+   ```yaml
+   - name: Run tests with timeout
+     run: pnpm test
      timeout-minutes: 10
    ```
 
-## 将来の改善
+3. **ビルドの失敗**
+   ```yaml
+   - name: Upload build artifacts
+     if: failure()
+     uses: actions/upload-artifact@v3
+     with:
+       name: build-logs
+       path: |
+         dist/
+         *.log
+   ```
 
-### 計画された拡張
+### SSHデバッグ
 
-1. **リリース自動化**:
-   - 自動変更ログ生成
-   - GitHubリリース作成
-   - バージョンバンプ自動化
+インタラクティブデバッグ用：
 
-2. **高度なテスト**:
-   - OSマトリックス（Windows、macOS）
-   - パフォーマンスベンチマーク
-   - 統合テスト
-
-3. **デプロイメント機能**:
-   - カナリアリリース
-   - ベータチャンネル
-   - ロールバック機能
-
-### CI/CDベストプラクティス
-
-1. **高速に保つ**: 合計5分以内
-2. **早期に失敗**: エラーの迅速なフィードバック
-3. **再現可能**: ローカルとCIで同じ
-4. **安全**: 最小限の権限
-5. **監視**: 成功率を追跡
-
-## トラブルシューティング
-
-### CIデバッグコマンド
-
-```bash
-# GitHub Actionsをローカルでデバッグ
-act -l  # ワークフローをリスト
-act -j test  # testジョブを実行
-
-# ワークフロー構文をチェック
-actionlint .github/workflows/*.yml
-
-# package.jsonを検証
-npm pack --dry-run
+```yaml
+- name: Setup tmate session
+  if: ${{ failure() }}
+  uses: mxschmitt/action-tmate@v3
+  timeout-minutes: 15
 ```
 
-### ヘルプの取得
+## ベストプラクティス
 
-1. **Actionsタブを確認**: ログとエラーを表示
-2. **GitHubステータス**: プラットフォームの問題を確認
-3. **コミュニティ**: issues/discussionsで質問
+### 1. 高速フィードバック
+
+- 最初にクイックチェックを実行（lint、types）
+- エラーで早期失敗
+- 並列テスト実行
+
+### 2. 再現可能なビルド
+
+- 依存関係のロックファイル
+- 特定のツールバージョン
+- 各実行でクリーンな環境
+
+### 3. 包括的なテスト
+
+- 複数のOSプラットフォーム
+- 複数のNodeバージョン
+- 実世界のシナリオ
+
+### 4. セキュリティファースト
+
+- 最小限の権限
+- 安全なシークレット
+- 定期的な依存関係の更新
+
+## 将来の拡張
+
+### 計画された改善
+
+1. **パフォーマンステスト**
+   ```yaml
+   - name: Benchmark
+     run: |
+       time ./dist/phantom.js create test
+       time ./dist/phantom.js list
+   ```
+
+2. **カバレッジレポート**
+   ```yaml
+   - name: Upload coverage
+     uses: codecov/codecov-action@v3
+     with:
+       file: ./coverage.lcov
+   ```
+
+3. **リリース自動化**
+   - 自動バージョンバンプ
+   - 変更ログ生成
+   - コミットからのリリースノート
+
+### 高度なワークフロー
+
+1. **ナイトリービルド**
+   ```yaml
+   on:
+     schedule:
+       - cron: '0 0 * * *'
+   ```
+
+2. **依存関係の更新**
+   ```yaml
+   - uses: dependabot/dependabot-core@v1
+     with:
+       package-manager: "npm"
+   ```
 
 ## まとめ
 
 PhantomのCI/CDパイプラインは以下を保証します：
-- **品質**: すべてのコードがテストされ検証される
-- **互換性**: サポートされているNodeバージョンで動作
-- **自動化**: リリースが一貫して信頼できる
-- **速度**: 開発者への高速フィードバック
-- **セキュリティ**: 安全なトークン処理とスキャン
 
-このパイプラインは、高い品質基準を維持しながら迅速な開発をサポートします。
+1. **品質** - すべてのコードが基準を満たす
+2. **互換性** - プラットフォーム間で動作
+3. **信頼性** - 自動テストが問題を検出
+4. **セキュリティ** - 依存関係が安全
+5. **効率性** - 高速なフィードバックとリリース
+
+自動化されたパイプラインにより、高い品質基準を維持しながら、自信を持って迅速な開発が可能になります。

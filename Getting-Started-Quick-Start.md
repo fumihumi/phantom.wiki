@@ -1,229 +1,288 @@
-# Quick Start
+# Quick Start Guide
 
-Get Phantom running in 5 minutes! This guide covers installation and basic usage.
+Get Phantom up and running in 5 minutes! This guide covers installation and basic usage.
 
 ## Installation
 
-### Option 1: Install from npm (Recommended)
+### Global Installation (Recommended)
 
 ```bash
+# Using npm
 npm install -g @aku11i/phantom
-```
 
-Or with pnpm:
-
-```bash
+# Using pnpm
 pnpm add -g @aku11i/phantom
+
+# Verify installation
+phantom --version
 ```
 
-### Option 2: Install from Source
+### Requirements
 
-```bash
-git clone https://github.com/aku11i/phantom.git
-cd phantom
-pnpm install
-pnpm build
-pnpm link --global
-```
-
-### Verify Installation
-
-```bash
-phantom version
-```
-
-You should see the version information.
+- Node.js v22.0.0 or higher
+- Git (with worktree support)
 
 ## Basic Usage
 
-### 1. Create a New Feature Branch
+### Creating Your First Phantom
 
-Instead of the traditional Git workflow:
-```bash
-# Traditional approach (tedious)
-git worktree add -b feature/new-feature ../project-feature/new-feature
-cd ../project-feature/new-feature
-```
-
-With Phantom:
-```bash
-phantom create feature/new-feature
-```
-
-This creates a new worktree and branch in one command!
-
-### 2. Open a Shell in the Worktree
+A "phantom" is a Git worktree - a separate working directory linked to your repository.
 
 ```bash
-phantom shell feature/new-feature
+# Navigate to any Git repository
+cd your-git-repo
+
+# Create a phantom from the current branch
+phantom create my-feature
+
+# Create a phantom from a specific branch
+phantom create bugfix-123 origin/production
 ```
 
-Or create and immediately open a shell:
-```bash
-phantom create feature/new-feature --shell
-```
+### Working with Phantoms
 
-### 3. List All Worktrees
+#### List All Phantoms
 
 ```bash
 phantom list
+
+# Output example:
+# NAME           BRANCH              PATH
+# my-feature     feature/new-ui      /var/tmp/phantom/repo/my-feature
+# bugfix-123     fix/critical-bug    /var/tmp/phantom/repo/bugfix-123
 ```
 
-Output example:
-```
-feature/new-feature → /path/to/repo/.git/phantom/worktrees/feature-new-feature
-  • fix/bug-123     → /path/to/repo/.git/phantom/worktrees/fix-bug-123
-  main              → /path/to/repo
-```
-
-### 4. Execute Commands in a Worktree
-
-Run commands without changing directories:
-```bash
-phantom exec feature/new-feature npm test
-phantom exec feature/new-feature git status
-```
-
-### 5. Get Worktree Path
-
-Useful for scripting and tool integration:
-```bash
-cd $(phantom where feature/new-feature)
-```
-
-### 6. Delete a Worktree
+#### Execute Commands in a Phantom
 
 ```bash
-phantom delete feature/new-feature
+# Run any command inside a phantom
+phantom exec my-feature npm test
+phantom exec my-feature git status
+
+# Run multiple commands
+phantom exec my-feature "npm install && npm test"
 ```
 
-Force delete with uncommitted changes:
+#### Interactive Shell
+
 ```bash
-phantom delete feature/new-feature --force
+# Enter an interactive shell in the phantom
+phantom shell my-feature
+
+# You're now in the phantom's directory
+# Run any commands as normal
+npm install
+npm test
+git commit -m "Add feature"
+
+# Exit when done
+exit
 ```
 
-## Common Workflows
-
-### Parallel Development
-
-Work on multiple features simultaneously:
+#### Get Phantom Location
 
 ```bash
-# Create feature branches
-phantom create feature/auth --shell
-# Work on auth feature...
+# Print the path to a phantom
+phantom where my-feature
+# Output: /var/tmp/phantom/repo/my-feature
 
-# Switch to another feature
-phantom create feature/api --shell
-# Work on API feature...
-
-# Quick status check
-phantom exec feature/auth git status
-phantom exec feature/api npm test
+# Use in scripts
+cd $(phantom where my-feature)
 ```
 
-### Emergency Hotfix
-
-Handle urgent fixes without disrupting current work:
+#### Delete a Phantom
 
 ```bash
-# Working on a feature...
-# Urgent bug reported!
+# Remove a phantom (worktree)
+phantom delete my-feature
 
-phantom create hotfix/critical-bug --shell
-# Fix the bug...
-git commit -m "Fix critical bug"
-git push
-
-# Return to feature work
-phantom shell feature/current-work
+# This removes the worktree but preserves the branch
 ```
 
-### Code Review
+## Real-World Examples
 
-Review PRs without affecting your working directory:
+### Example 1: Feature Development
 
 ```bash
-# Attach to an existing PR branch
-phantom attach origin/pr/123 
-phantom shell pr-123
+# Create a phantom for new feature
+phantom create new-dashboard
 
-# Or execute commands directly
-phantom exec pr-123 npm test
-phantom exec pr-123 npm run lint
+# Enter the phantom
+phantom shell new-dashboard
+
+# Inside the phantom shell:
+git checkout -b feature/dashboard
+npm install
+npm run dev
+# Make changes, test, commit...
+exit
+
+# Back in main worktree, continue other work
 ```
 
-## Shell Integration
+### Example 2: Quick Bug Fix
 
-### Environment Variables
-
-In any phantom shell:
-- `PHANTOM=1` - Indicates you're in a phantom shell
-- `PHANTOM_NAME` - Current worktree name
-- `PHANTOM_PATH` - Absolute path to worktree
-
-Example usage in scripts:
 ```bash
-if [ -n "$PHANTOM" ]; then
-  echo "Working in phantom: $PHANTOM_NAME"
+# Create phantom from production branch
+phantom create hotfix origin/production
+
+# Make the fix
+phantom exec hotfix "git checkout -b hotfix/security-patch"
+phantom exec hotfix "npm test"
+
+# Review changes
+phantom shell hotfix
+git diff
+git commit -m "Fix security vulnerability"
+git push origin hotfix/security-patch
+exit
+
+# Clean up
+phantom delete hotfix
+```
+
+### Example 3: Code Review
+
+```bash
+# Review a colleague's PR
+phantom create review-pr-42 origin/feature/new-api
+
+# Run tests and check code
+phantom exec review-pr-42 npm test
+phantom exec review-pr-42 npm run lint
+
+# Explore interactively
+phantom shell review-pr-42
+```
+
+### Example 4: Parallel Development
+
+```bash
+# Work on multiple features simultaneously
+phantom create feature-a
+phantom create feature-b
+phantom create feature-c
+
+# Run tests in parallel
+phantom exec feature-a npm test &
+phantom exec feature-b npm test &
+phantom exec feature-c npm test &
+wait
+
+# Check status of all
+phantom list
+```
+
+## Command Reference
+
+| Command | Description | Example |
+|---------|-------------|---------|
+| `create` | Create a new phantom | `phantom create <name> [branch]` |
+| `delete` | Remove a phantom | `phantom delete <name>` |
+| `list` | List all phantoms | `phantom list` |
+| `exec` | Run command in phantom | `phantom exec <name> <command>` |
+| `shell` | Enter phantom shell | `phantom shell <name>` |
+| `where` | Get phantom path | `phantom where <name>` |
+| `--version` | Show version | `phantom --version` |
+| `--help` | Show help | `phantom --help` |
+
+## Tips and Best Practices
+
+### 1. Naming Conventions
+
+Use descriptive names for your phantoms:
+- Feature branches: `feature-login`, `feature-dashboard`
+- Bug fixes: `fix-memory-leak`, `bugfix-123`
+- Reviews: `review-pr-42`, `review-api-changes`
+
+### 2. Cleanup Regularly
+
+```bash
+# List phantoms to see what can be cleaned up
+phantom list
+
+# Delete phantoms you're done with
+phantom delete old-feature
+```
+
+### 3. Use with Git Workflows
+
+```bash
+# Create phantom for each PR review
+phantom create pr-$(git rev-parse --short HEAD)
+
+# Create phantom for each active ticket
+phantom create ticket-JIRA-123
+```
+
+### 4. Scripting
+
+```bash
+# Use in scripts
+PHANTOM_PATH=$(phantom where my-feature)
+if [ -d "$PHANTOM_PATH" ]; then
+    cd "$PHANTOM_PATH"
+    npm test
 fi
 ```
 
-### tmux Integration
+## Common Use Cases
 
-Create a tmux session per worktree:
+### Running Multiple Development Servers
+
 ```bash
-phantom create feature/new --exec "tmux new-session -d -s feature-new"
-tmux attach -t feature-new
+# Start different versions simultaneously
+phantom exec v1 "npm run dev -- --port 3001" &
+phantom exec v2 "npm run dev -- --port 3002" &
+phantom exec v3 "npm run dev -- --port 3003" &
 ```
 
-### VS Code Integration
+### AI Agent Development
 
-Open VS Code in a worktree:
+Perfect for running multiple AI coding sessions:
+
 ```bash
-phantom exec feature/new code .
+# Create isolated environments for AI agents
+phantom create ai-agent-1
+phantom create ai-agent-2
+
+# Each agent works in its own phantom
+# No conflicts or confusion between parallel sessions
 ```
 
-Or use the path:
+### Continuous Integration Testing
+
 ```bash
-code $(phantom where feature/new)
+# Test against multiple configurations
+phantom create test-node-20
+phantom create test-node-22
+
+phantom exec test-node-20 "nvm use 20 && npm test"
+phantom exec test-node-22 "nvm use 22 && npm test"
 ```
 
-## Tips and Tricks
+## Troubleshooting
 
-1. **Naming Convention**: Phantom converts branch names to safe directory names
-   - `feature/new-api` → `feature-new-api`
-   - `fix/bug-123` → `fix-bug-123`
+### Phantom Creation Fails
 
-2. **Tab Completion**: Use your shell's path completion
-   ```bash
-   phantom shell <TAB>  # Shows available worktrees
-   ```
+- Ensure you're in a Git repository
+- Check that the branch exists: `git branch -a`
+- Verify Git worktree support: `git worktree list`
 
-3. **Quick Switch**: Combine with shell aliases
-   ```bash
-   alias pw='phantom where'
-   alias ps='phantom shell'
-   
-   # Usage
-   cd $(pw feature)
-   ps feature
-   ```
+### Command Not Found
 
-4. **Cleanup**: List and remove old worktrees
-   ```bash
-   phantom list
-   phantom delete old-feature --force
-   ```
+- Verify installation: `npm list -g @aku11i/phantom`
+- Check Node.js version: `node --version` (needs v22+)
+- Try reinstalling: `npm install -g @aku11i/phantom`
+
+### Permission Errors
+
+- Phantom creates worktrees in `/tmp` by default
+- Ensure you have write permissions
+- Check disk space: `df -h`
 
 ## Next Steps
 
-- Learn more about [Core Concepts](https://github.com/aku11i/phantom/wiki/Core-Concepts)
-- Explore [Architecture Overview](https://github.com/aku11i/phantom/wiki/Architecture-Overview)
-- Read about [Local Development](https://github.com/aku11i/phantom/wiki/Local-Development)
-
-## Getting Help
-
-- Run `phantom --help` for command help
-- Check [GitHub Issues](https://github.com/aku11i/phantom/issues) for known issues
-- Read the [full documentation](https://github.com/aku11i/phantom/wiki)
+- Explore [Architecture Overview](https://github.com/aku11i/phantom/wiki/Getting-Started-Architecture-Overview) to understand how Phantom works
+- Read [Core Concepts](https://github.com/aku11i/phantom/wiki/Getting-Started-Core-Concepts) for deeper understanding
+- Check [Development Setup](https://github.com/aku11i/phantom/wiki/Getting-Started-Development-Setup) to contribute
