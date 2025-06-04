@@ -22,7 +22,7 @@ This document details the technologies, languages, frameworks, and tools used in
   - File system operations
   - Path manipulation
 - **Minimum Version**: v22.0.0
-- **Source**: [package.json#L36](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L36)
+- **Source**: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
 
 ### Zero Runtime Dependencies
 - **Philosophy**: No external runtime dependencies
@@ -42,7 +42,7 @@ This document details the technologies, languages, frameworks, and tools used in
   - Efficient disk space usage
   - Faster installations
   - Strict dependency resolution
-- **Source**: [package.json#L37](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L37)
+- **Source**: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
 
 ### Code Quality Tools
 

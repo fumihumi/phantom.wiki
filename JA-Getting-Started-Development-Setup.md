@@ -9,7 +9,7 @@
 1. **Node.js** (v22.0.0以上)
    - [nodejs.org](https://nodejs.org)からダウンロード
    - インストール確認: `node --version`
-   - ソース: [package.json#L36](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L36)
+   - ソース: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
 
 2. **Git** (v2.15.0以上、ワークツリーサポートのため)
    - [git-scm.com](https://git-scm.com)からダウンロード
@@ -18,7 +18,7 @@
 3. **pnpm** (v9.0.0以上)
    - インストール: `npm install -g pnpm`
    - インストール確認: `pnpm --version`
-   - ソース: [package.json#L37](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L37)
+   - ソース: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
 
 ### 推奨ツール
 
@@ -59,7 +59,7 @@ pnpm test
 ```
 
 Node.js組み込みテストランナーですべてが正しく動作していることを確認します。
-ソース: [package.json#L11](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L11)
+ソース: [package.json#L11](https://github.com/aku11i/phantom/blob/main/package.json#L11)
 
 ### 5. ローカル開発用のリンク
 
@@ -83,7 +83,7 @@ pnpm ready       # すべてのチェック（lint、typecheck、test）を実�
 pnpm build       # プロジェクトをビルド
 ```
 
-ソース: [package.json#L7-L13](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L7-L13)
+ソース: [package.json#L7-L13](https://github.com/aku11i/phantom/blob/main/package.json#L7-L13)
 
 ## IDE設定
 

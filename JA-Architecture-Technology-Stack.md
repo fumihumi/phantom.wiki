@@ -22,7 +22,7 @@
   - ファイルシステム操作
   - パス操作
 - **最小バージョン**: v22.0.0
-- **ソース**: [package.json#L36](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L36)
+- **ソース**: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
 
 ### ゼロランタイム依存関係
 - **哲学**: 外部ランタイム依存関係なし
@@ -42,7 +42,7 @@
   - 効率的なディスク容量使用
   - 高速なインストール
   - 厳格な依存関係解決
-- **ソース**: [package.json#L37](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L37)
+- **ソース**: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
 
 ### コード品質ツール
 

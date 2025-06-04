@@ -9,7 +9,7 @@ This guide covers setting up your development environment for working with Phant
 1. **Node.js** (v22.0.0 or higher)
    - Download from [nodejs.org](https://nodejs.org)
    - Verify installation: `node --version`
-   - Source: [package.json#L36](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L36)
+   - Source: [package.json#L36](https://github.com/aku11i/phantom/blob/main/package.json#L36)
 
 2. **Git** (v2.15.0 or higher for worktree support)
    - Download from [git-scm.com](https://git-scm.com)
@@ -18,7 +18,7 @@ This guide covers setting up your development environment for working with Phant
 3. **pnpm** (v9.0.0 or higher)
    - Install: `npm install -g pnpm`
    - Verify installation: `pnpm --version`
-   - Source: [package.json#L37](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L37)
+   - Source: [package.json#L37](https://github.com/aku11i/phantom/blob/main/package.json#L37)
 
 ### Recommended Tools
 
@@ -59,7 +59,7 @@ pnpm test
 ```
 
 Ensures everything is working correctly with the Node.js built-in test runner.
-Source: [package.json#L11](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L11)
+Source: [package.json#L11](https://github.com/aku11i/phantom/blob/main/package.json#L11)
 
 ### 5. Link for Local Development
 
@@ -83,7 +83,7 @@ pnpm ready       # Run all checks (lint, typecheck, test)
 pnpm build       # Build the project
 ```
 
-Source: [package.json#L7-L13](https://github.com/aku11i/phantom/blob/8013bb9e5b64f2cf3a892b3b8bdcdab6733d3d85/package.json#L7-L13)
+Source: [package.json#L7-L13](https://github.com/aku11i/phantom/blob/main/package.json#L7-L13)
 
 ## IDE Configuration
 
