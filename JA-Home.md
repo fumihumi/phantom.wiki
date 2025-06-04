@@ -1,33 +1,35 @@
 # Phantom Wiki
 
+**言語:** [English](https://github.com/aku11i/phantom/wiki/Home) | [日本語](#)
+
 **Phantom**は、並行開発ワークフローのためのGitワークツリー管理を簡素化する強力なCLIツールです。複数の機能、バグ修正、コードレビューを同時に作業することを容易にする、Gitワークツリーの作成、管理、切り替えのための直感的なインターフェースを提供します。
 
 ## クイックナビゲーション
 
 ### はじめに
-- [開発環境のセットアップ](https://github.com/aku11i/phantom/wiki/ja/Development-Setup) - 開発環境の設定
-- [クイックスタート](https://github.com/aku11i/phantom/wiki/ja/Quick-Start) - 5分でphantomを始める
-- [アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/ja/Architecture-Overview) - 高レベルシステム設計
-- [コアコンセプト](https://github.com/aku11i/phantom/wiki/ja/Core-Concepts) - 重要な技術概念と用語
+- [開発環境のセットアップ](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Development-Setup) - 開発環境の設定
+- [クイックスタート](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Quick-Start) - 5分でphantomを始める
+- [アーキテクチャ概要](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Architecture-Overview) - 高レベルシステム設計
+- [コアコンセプト](https://github.com/aku11i/phantom/wiki/JA-Getting-Started-Core-Concepts) - 重要な技術概念と用語
 
 ### アーキテクチャ
-- [技術スタック](https://github.com/aku11i/phantom/wiki/ja/Technology-Stack) - 使用言語、フレームワーク、ツール
-- [システム設計](https://github.com/aku11i/phantom/wiki/ja/System-Design) - 全体的なアーキテクチャとデザインパターン
-- [モジュール構造](https://github.com/aku11i/phantom/wiki/ja/Module-Structure) - コードの構成と依存関係
-- [データフロー](https://github.com/aku11i/phantom/wiki/ja/Data-Flow) - システム内でのデータの流れ
+- [技術スタック](https://github.com/aku11i/phantom/wiki/JA-Architecture-Technology-Stack) - 使用言語、フレームワーク、ツール
+- [システム設計](https://github.com/aku11i/phantom/wiki/JA-Architecture-System-Design) - 全体的なアーキテクチャとデザインパターン
+- [モジュール構造](https://github.com/aku11i/phantom/wiki/JA-Architecture-Module-Structure) - コードの構成と依存関係
+- [データフロー](https://github.com/aku11i/phantom/wiki/JA-Architecture-Data-Flow) - システム内でのデータの流れ
 
 ### テスト
-- [テスト戦略](https://github.com/aku11i/phantom/wiki/ja/Testing-Strategy) - 全体的なテストアプローチ
-- [単体テスト](https://github.com/aku11i/phantom/wiki/ja/Unit-Testing) - 単体テストの作成と実行
+- [テスト戦略](https://github.com/aku11i/phantom/wiki/JA-Testing-Testing-Strategy) - 全体的なテストアプローチ
+- [単体テスト](https://github.com/aku11i/phantom/wiki/JA-Testing-Unit-Testing) - 単体テストの作成と実行
 
 ### 開発ガイド
-- [ローカル開発](https://github.com/aku11i/phantom/wiki/ja/Local-Development) - phantomのローカル実行
-- [コードスタイル](https://github.com/aku11i/phantom/wiki/ja/Code-Styles) - コーディング規約とスタイルガイド
-- [デバッグ](https://github.com/aku11i/phantom/wiki/ja/Debugging) - デバッグ技術とツール
+- [ローカル開発](https://github.com/aku11i/phantom/wiki/JA-Development-Guides-Local-Development) - phantomのローカル実行
+- [コードスタイル](https://github.com/aku11i/phantom/wiki/JA-Development-Guides-Code-Styles) - コーディング規約とスタイルガイド
+- [デバッグ](https://github.com/aku11i/phantom/wiki/JA-Development-Guides-Debugging) - デバッグ技術とツール
 
 ### デプロイメント
-- [ビルドプロセス](https://github.com/aku11i/phantom/wiki/ja/Build-Process) - プロジェクトのビルド方法
-- [CI/CD](https://github.com/aku11i/phantom/wiki/ja/CI-CD) - 継続的インテグレーションとデプロイメント
+- [ビルドプロセス](https://github.com/aku11i/phantom/wiki/JA-Deployment-Build-Process) - プロジェクトのビルド方法
+- [CI/CD](https://github.com/aku11i/phantom/wiki/JA-Deployment-CI-CD) - 継続的インテグレーションとデプロイメント
 
 ## 主要な開発者リソース
 
